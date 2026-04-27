@@ -285,26 +285,34 @@ function proxyUrl(url) {
   return `/proxy?url=${encodeURIComponent(url)}`;
 }
 
+// Parse both master and media playlists.
+// Returns { isMaster, streams:[{bw,url,label}], segments:[{url,keyUri,seq}], startSeq }
 function parseM3U8(text, base) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const result = { isMaster: false, streams: [], segments: [] };
+  const result = { isMaster: false, streams: [], segments: [], startSeq: 0 };
+  let currentKeyUri = null;
+  let seq = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.startsWith('#EXT-X-STREAM-INF')) {
+    if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
+      seq = result.startSeq = parseInt(line.split(':')[1], 10);
+    } else if (line.startsWith('#EXT-X-KEY:')) {
+      const m = line.match(/URI="([^"]+)"/);
+      currentKeyUri = m ? m[1] : null;
+    } else if (line.startsWith('#EXT-X-STREAM-INF')) {
       result.isMaster = true;
-      const bwMatch = line.match(/BANDWIDTH=(\d+)/);
-      const bw = bwMatch ? parseInt(bwMatch[1]) : 0;
+      const bw = parseInt((line.match(/BANDWIDTH=(\d+)/) || [0, 0])[1], 10);
       const next = lines[i + 1];
       if (next && !next.startsWith('#')) {
-        result.streams.push({ bw, url: resolve(next, base) });
+        const url = resolve(next, base);
+        result.streams.push({ bw, url, label: qualityLabel(url, bw) });
         i++;
       }
     } else if (!line.startsWith('#')) {
-      result.segments.push(resolve(line, base));
+      result.segments.push({ url: resolve(line, base), keyUri: currentKeyUri, seq: seq++ });
     }
   }
-  // Highest quality first
   result.streams.sort((a, b) => b.bw - a.bw);
   return result;
 }
@@ -314,19 +322,122 @@ function resolve(rel, base) {
   return new URL(rel, base).href;
 }
 
-function buildFilename(lecture, subject) {
+// Extract human-readable quality label from the stream URL path or bandwidth.
+function qualityLabel(url, bw) {
+  const m = url.match(/(\d{3,4})x(\d{3,4})/);
+  if (m) return `${m[2]}p`;
+  if (bw > 80000) return '720p';
+  if (bw > 0)     return '480p';
+  return 'Default';
+}
+
+function buildFilename(lecture, subject, quality) {
   const num   = String(lecture.seqNo || '?').padStart(2, '0');
   const topic = (lecture.topic || 'Lecture').replace(/[/\\:*?"<>|]/g, '-').trim();
   const date  = (lecture.startTime || '').slice(0, 10);
   const prof  = (lecture.professorName || subject?.professorName || '').replace(/[/\\:*?"<>|]/g, '-').trim();
   const sub   = (lecture.subjectName  || subject?.subjectName   || '').replace(/[/\\:*?"<>|]/g, '-').trim();
-  const parts = [num, sub, topic, date, prof].filter(Boolean);
+  const parts = [num, sub, topic, date, prof, quality].filter(Boolean);
   return parts.join(' — ') + '.ts';
 }
 
-async function downloadLecture(ttid, filename, onProgress) {
-  // showSaveFilePicker MUST be the first await — browser requires the user-gesture
-  // context to still be active. Any prior fetch() call kills it (SecurityError).
+// Fetch available quality streams for a given ttid.
+// Returns [{ label, url }] (highest quality first).
+async function fetchQualities(ttid) {
+  const masterUrl  = m3u8StreamUrl(ttid);
+  const masterResp = await fetch(proxyUrl(masterUrl));
+  if (!masterResp.ok) throw new Error(`Stream unavailable — HTTP ${masterResp.status}. This lecture may not have been recorded yet.`);
+  const masterText = await masterResp.text();
+  const parsed     = parseM3U8(masterText, masterUrl);
+
+  if (parsed.isMaster && parsed.streams.length > 0) {
+    return parsed.streams.map(s => ({ label: s.label, url: s.url }));
+  }
+  // Single-quality stream — media playlist directly
+  return [{ label: 'Default', url: masterUrl }];
+}
+
+// ── AES-128 decryption ──
+// Impartus encrypts every TS segment; we must decrypt before writing.
+const _keyCache = {};
+async function fetchCryptoKey(keyUri) {
+  if (_keyCache[keyUri]) return _keyCache[keyUri];
+  const resp = await fetch(proxyUrl(keyUri), {
+    headers: { 'Authorization': `Bearer ${S.token}` },
+  });
+  if (!resp.ok) throw new Error(`Key fetch failed — HTTP ${resp.status}`);
+  const raw = new Uint8Array(await resp.arrayBuffer());
+  // AES-128 needs exactly 16 bytes; if the server returns more (e.g. 18),
+  // use the first 16 (the extra bytes are a non-standard Impartus header).
+  const keyBytes = raw.length === 16 ? raw : raw.slice(raw.length - 16);
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-CBC' }, false, ['decrypt']);
+  _keyCache[keyUri] = key;
+  return key;
+}
+
+async function decryptSegment(encryptedBuf, key, sequenceNumber) {
+  // HLS AES-128-CBC: IV = sequence number as 128-bit big-endian integer
+  const iv = new Uint8Array(16);
+  new DataView(iv.buffer).setUint32(12, sequenceNumber, false);
+  return crypto.subtle.decrypt({ name: 'AES-CBC', iv }, key, encryptedBuf);
+}
+
+// ── Core download: given a resolved media playlist URL, download and write. ──
+// showSaveFilePicker MUST be the very first await — called by the click handler
+// before invoking this function.
+async function downloadMediaPlaylist(mediaUrl, filename, fileWriter, onProgress) {
+  const mediaResp = await fetch(proxyUrl(mediaUrl));
+  if (!mediaResp.ok) throw new Error(`Playlist unavailable — HTTP ${mediaResp.status}`);
+  const parsed = parseM3U8(await mediaResp.text(), mediaUrl);
+  const segments = parsed.segments;
+  if (!segments.length) throw new Error('Playlist returned no segments. The recording may still be processing.');
+
+  onProgress(0, 0, segments.length);
+
+  // Pre-fetch encryption key if needed
+  const firstKeyUri = segments.find(s => s.keyUri)?.keyUri;
+  let cryptoKey = null;
+  if (firstKeyUri) cryptoKey = await fetchCryptoKey(firstKeyUri);
+
+  const writeChunk = fileWriter
+    ? buf => fileWriter.write(buf)
+    : null;
+  const memChunks = fileWriter ? null : [];
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+
+    // Refresh key if it changed mid-playlist
+    if (seg.keyUri && seg.keyUri !== firstKeyUri) {
+      cryptoKey = await fetchCryptoKey(seg.keyUri);
+    }
+
+    const r = await fetch(proxyUrl(seg.url));
+    if (!r.ok) throw new Error(`Segment ${i + 1}/${segments.length} — HTTP ${r.status}`);
+    const encBuf = await r.arrayBuffer();
+
+    const buf = cryptoKey
+      ? await decryptSegment(encBuf, cryptoKey, seg.seq)
+      : encBuf;
+
+    if (writeChunk) await writeChunk(buf);
+    else memChunks.push(buf);
+
+    onProgress((i + 1) / segments.length, i + 1, segments.length);
+  }
+
+  if (!fileWriter) {
+    // Blob fallback (Firefox / Safari)
+    const blob = new Blob(memChunks, { type: 'video/mp2t' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+  }
+}
+
+// Called when user clicks a quality button — still in user-gesture context.
+async function startQualityDownload(mediaUrl, filename, wrapEl) {
+  // Open save dialog FIRST while user-gesture context is alive
   let fileWriter = null;
   if ('showSaveFilePicker' in window) {
     try {
@@ -336,70 +447,39 @@ async function downloadLecture(ttid, filename, onProgress) {
       });
       fileWriter = (await fh.createWritable()).getWriter();
     } catch (e) {
-      if (e.name === 'AbortError') throw e; // user cancelled the save dialog
-      // SecurityError or unsupported → fall through to in-memory blob
+      if (e.name === 'AbortError') { renderQualityError(wrapEl, null, mediaUrl, filename); return; }
+      // SecurityError or unsupported → fall through to blob
     }
   }
 
-  // Fetch the m3u8 playlist (now safe to do async work)
-  let segments;
+  wrapEl.innerHTML = `
+    <div class="progress-bar-outer"><div class="progress-bar-inner" id="qpbar" style="width:0%"></div></div>
+    <div class="progress-label" id="qplabel">Fetching playlist…</div>`;
+
   try {
-    const masterUrl  = m3u8StreamUrl(ttid);
-    const masterResp = await fetch(proxyUrl(masterUrl));
-    if (!masterResp.ok) throw new Error(`Stream fetch failed — HTTP ${masterResp.status}. The lecture may not have a recording yet.`);
-    const masterText = await masterResp.text();
-
-    const parsed = parseM3U8(masterText, masterUrl);
-    if (parsed.isMaster && parsed.streams.length > 0) {
-      const mediaResp = await fetch(proxyUrl(parsed.streams[0].url));
-      if (!mediaResp.ok) throw new Error(`Media playlist failed — HTTP ${mediaResp.status}`);
-      segments = parseM3U8(await mediaResp.text(), parsed.streams[0].url).segments;
-    } else {
-      segments = parsed.segments;
-    }
-
-    if (segments.length === 0) {
-      throw new Error(`Playlist contained no video segments.\n\nRaw response (first 400 chars):\n${masterText.slice(0, 400)}`);
-    }
+    await downloadMediaPlaylist(mediaUrl, filename, fileWriter, (pct, done, total) => {
+      const p = Math.round(pct * 100);
+      const bar   = document.getElementById('qpbar');
+      const label = document.getElementById('qplabel');
+      if (bar)   bar.style.width   = p + '%';
+      if (label) label.textContent = `${p}% — ${done} / ${total} segments`;
+    });
+    if (fileWriter) await fileWriter.close();
+    wrapEl.innerHTML = `<span class="tag tag-green" style="white-space:nowrap">✓ Saved</span>`;
   } catch (e) {
     if (fileWriter) try { await fileWriter.abort(); } catch {}
-    throw e;
+    renderQualityError(wrapEl, e, mediaUrl, filename);
   }
+}
 
-  onProgress(0, 0, segments.length);
-
-  if (fileWriter) {
-    // Stream directly to disk — no memory pressure (Chrome / Edge)
-    try {
-      for (let i = 0; i < segments.length; i++) {
-        const r = await fetch(proxyUrl(segments[i]));
-        if (!r.ok) throw new Error(`Segment ${i + 1}/${segments.length} failed — HTTP ${r.status}`);
-        await fileWriter.write(await r.arrayBuffer());
-        onProgress((i + 1) / segments.length, i + 1, segments.length);
-      }
-      await fileWriter.close();
-    } catch (e) {
-      try { await fileWriter.abort(); } catch {}
-      throw e;
-    }
-  } else {
-    // Buffer in memory then trigger browser download (Firefox / Safari fallback)
-    const chunks = [];
-    for (let i = 0; i < segments.length; i++) {
-      const r = await fetch(proxyUrl(segments[i]));
-      if (!r.ok) throw new Error(`Segment ${i + 1}/${segments.length} failed — HTTP ${r.status}`);
-      chunks.push(await r.arrayBuffer());
-      onProgress((i + 1) / segments.length, i + 1, segments.length);
-    }
-    const blob = new Blob(chunks, { type: 'video/mp2t' });
-    const a = Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(blob), download: filename,
-    });
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
-  }
+function renderQualityError(wrapEl, err, mediaUrl, filename) {
+  wrapEl.innerHTML = `
+    <div style="text-align:right">
+      <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ Download failed</span>
+      ${err ? `<span style="font-size:11px;color:var(--danger);display:block;line-height:1.4;white-space:normal">${err.message}</span>` : ''}
+      <button class="btn btn-ghost btn-sm" style="margin-top:6px" id="q-retry">Retry</button>
+    </div>`;
+  document.getElementById('q-retry')?.addEventListener('click', () => startQualityDownload(mediaUrl, filename, wrapEl));
 }
 
 // ─────────────────────────────────────────────
@@ -616,7 +696,7 @@ async function showSingleVideo(ttid) {
   const date    = fmtDate(lecture?.startTime);
   const dur     = fmtDuration(lecture?.actualDuration);
   const num     = lecture?.seqNo ? `Lecture ${String(lecture.seqNo).padStart(2,'0')}` : `ID ${ttid}`;
-  const filename = lecture ? buildFilename(lecture, subject) : `lecture_${ttid}.ts`;
+  const baseFilename = lecture ? buildFilename(lecture, subject, '') : `lecture_${ttid}`;
 
   resultEl.innerHTML = `
     <div class="video-result-card" id="vrc-${ttid}">
@@ -628,18 +708,13 @@ async function showSingleVideo(ttid) {
         <div class="pill">👤 ${prof}</div>
         ${dur ? `<div class="pill">⏱ ${dur}</div>` : ''}
       </div>
-      <div class="vrc-actions" id="vrc-actions-${ttid}">
+      <div class="vrc-actions" id="vrc-dl-wrap-${ttid}">
         <button class="btn btn-primary" id="vrc-dl-${ttid}">⬇ Download</button>
-        <span style="font-size:12px;color:var(--muted)">→ ${filename}</span>
-      </div>
-      <div id="vrc-prog-${ttid}" class="hidden" style="margin-top:14px">
-        <div class="progress-bar-outer"><div class="progress-bar-inner" id="pbar-${ttid}"></div></div>
-        <div class="progress-label" id="plabel-${ttid}">Starting…</div>
       </div>
     </div>`;
 
   document.getElementById(`vrc-dl-${ttid}`).addEventListener('click', () =>
-    startDownload(ttid, filename, `vrc-prog-${ttid}`, `pbar-${ttid}`, `plabel-${ttid}`, `vrc-dl-${ttid}`)
+    loadQualityPicker(ttid, baseFilename, document.getElementById(`vrc-dl-wrap-${ttid}`))
   );
 }
 
@@ -719,81 +794,51 @@ function renderLectureList(lectures, subject) {
   }).join('');
 
   sorted.forEach(lec => {
-    const ttid     = lec.ttid;
-    const filename = buildFilename(lec, subject);
+    const ttid        = lec.ttid;
+    const baseFilename = buildFilename(lec, subject, '');
     document.getElementById(`ldl-${ttid}`)?.addEventListener('click', () =>
-      startDownloadInline(ttid, filename, lec.seqNo)
+      loadQualityPicker(ttid, baseFilename, document.getElementById(`lprog-wrap-${ttid}`))
     );
   });
 }
 
 // ─────────────────────────────────────────────
-//  Download orchestration
+//  Download orchestration — two-step quality picker
 // ─────────────────────────────────────────────
-async function startDownload(ttid, filename, progWrapId, pbarId, plabelId, btnId) {
-  const btn      = document.getElementById(btnId);
-  const progWrap = document.getElementById(progWrapId);
-  const pbar     = document.getElementById(pbarId);
-  const plabel   = document.getElementById(plabelId);
 
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Starting…';
-  progWrap.classList.remove('hidden');
-
+// Step 1: fetch qualities (no user-gesture needed), render quality buttons.
+async function loadQualityPicker(ttid, baseFilename, wrapEl) {
+  wrapEl.innerHTML = `<span style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px"><span class="spinner" style="width:14px;height:14px;border-top-color:var(--primary)"></span> Loading…</span>`;
+  let qualities;
   try {
-    await downloadLecture(ttid, filename, (pct, done, total) => {
-      const p = Math.round(pct * 100);
-      pbar.style.width   = p + '%';
-      plabel.textContent = `${p}% — segment ${done} / ${total}`;
-      btn.innerHTML = `<span class="spinner"></span> ${p}%`;
-    });
-    btn.innerHTML = '✓ Downloaded';
-    btn.classList.remove('btn-primary');
-    btn.classList.add('tag', 'tag-green');
-    pbar.style.width   = '100%';
-    plabel.textContent = 'Complete!';
+    qualities = await fetchQualities(ttid);
   } catch (e) {
-    if (e.name === 'AbortError') { btn.disabled = false; btn.innerHTML = '⬇ Download'; return; }
-    btn.innerHTML = '⚠ Error';
-    btn.classList.replace('btn-primary', 'btn-danger');
-    plabel.textContent = e.message;
-    plabel.style.color = 'var(--danger)';
-    console.error(e);
-  }
-}
-
-async function startDownloadInline(ttid, filename, seqNo) {
-  const wrap = document.getElementById(`lprog-wrap-${ttid}`);
-  if (!wrap) return;
-
-  wrap.innerHTML = `
-    <div class="progress-bar-outer"><div class="progress-bar-inner" id="lpbar-${ttid}" style="width:0%"></div></div>
-    <div class="progress-label" id="lplabel-${ttid}">Starting…</div>`;
-
-  try {
-    await downloadLecture(ttid, filename, (pct, done, total) => {
-      const p = Math.round(pct * 100);
-      const bar   = document.getElementById(`lpbar-${ttid}`);
-      const label = document.getElementById(`lplabel-${ttid}`);
-      if (bar)   bar.style.width   = p + '%';
-      if (label) label.textContent = `${p}% (${done}/${total})`;
-    });
-    wrap.innerHTML = `<span class="tag tag-green">✓ Saved</span>`;
-  } catch (e) {
-    if (e.name === 'AbortError') {
-      wrap.innerHTML = `<button class="btn btn-primary btn-sm" id="ldl-${ttid}">⬇ Download</button>`;
-      document.getElementById(`ldl-${ttid}`)?.addEventListener('click', () => startDownloadInline(ttid, filename, seqNo));
-      return;
-    }
-    wrap.innerHTML = `
+    wrapEl.innerHTML = `
       <div style="text-align:right">
-        <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ Download failed</span>
-        <span style="font-size:11px;color:var(--danger);display:block;white-space:normal;line-height:1.4">${e.message}</span>
-        <button class="btn btn-ghost btn-sm" style="margin-top:6px" id="ldl-retry-${ttid}">Retry</button>
+        <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ ${e.message}</span>
+        <button class="btn btn-ghost btn-sm" style="margin-top:6px" id="qretry-${ttid}">Retry</button>
       </div>`;
-    document.getElementById(`ldl-retry-${ttid}`)?.addEventListener('click', () => startDownloadInline(ttid, filename, seqNo));
-    console.error(e);
+    document.getElementById(`qretry-${ttid}`)?.addEventListener('click', () =>
+      loadQualityPicker(ttid, baseFilename, wrapEl)
+    );
+    return;
   }
+
+  // Step 2: render one button per quality — each click is a fresh user gesture
+  wrapEl.innerHTML = `
+    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+      ${qualities.map((q, i) =>
+        `<button class="btn btn-primary btn-sm" data-qi="${i}">⬇ ${q.label}</button>`
+      ).join('')}
+    </div>`;
+
+  wrapEl.querySelectorAll('button[data-qi]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const q        = qualities[parseInt(btn.dataset.qi)];
+      const filename = baseFilename.replace(/\.ts$/, '') + ` — ${q.label}.ts`;
+      startQualityDownload(q.url, filename, wrapEl);
+    });
+  });
 }
 
 // ─────────────────────────────────────────────

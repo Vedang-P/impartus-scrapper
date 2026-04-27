@@ -24,10 +24,11 @@ export async function onRequest(context) {
 
   let targetUrl;
   try {
-    targetUrl = decodeURIComponent(raw);
+    // NOTE: url.searchParams.get() already decodes percent-encoding once.
+    // Do NOT call decodeURIComponent(raw) again — Impartus uses nested
+    // percent-encoded URLs (inm3u8=http%3A%2F%2F...) that double-decoding breaks.
+    targetUrl = raw;
     const parsed = new URL(targetUrl);
-    // Block plain HTTP to prevent SSRF against internal services; allow any HTTPS host
-    // (Impartus serves .ts segments from CDN domains, not just impartus.com)
     if (parsed.protocol !== 'https:') {
       return json({ error: 'Only HTTPS URLs are allowed' }, 403);
     }
