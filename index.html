@@ -325,56 +325,74 @@ function buildFilename(lecture, subject) {
 }
 
 async function downloadLecture(ttid, filename, onProgress) {
-  // 1. Fetch master m3u8
-  const masterUrl = m3u8StreamUrl(ttid);
-  const masterResp = await fetch(proxyUrl(masterUrl));
-  if (!masterResp.ok) throw new Error(`Stream not available (${masterResp.status})`);
-  const masterText = await masterResp.text();
-
-  // 2. Resolve to a media playlist
-  let mediaUrl = masterUrl;
-  const parsed = parseM3U8(masterText, masterUrl);
-  if (parsed.isMaster && parsed.streams.length > 0) {
-    mediaUrl = parsed.streams[0].url; // highest quality
-    const mediaResp = await fetch(proxyUrl(mediaUrl));
-    if (!mediaResp.ok) throw new Error('Could not fetch media playlist');
-    const mediaText = await mediaResp.text();
-    const media = parseM3U8(mediaText, mediaUrl);
-    parsed.segments = media.segments;
+  // showSaveFilePicker MUST be the first await — browser requires the user-gesture
+  // context to still be active. Any prior fetch() call kills it (SecurityError).
+  let fileWriter = null;
+  if ('showSaveFilePicker' in window) {
+    try {
+      const fh = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'MPEG-TS Video', accept: { 'video/mp2t': ['.ts'] } }],
+      });
+      fileWriter = (await fh.createWritable()).getWriter();
+    } catch (e) {
+      if (e.name === 'AbortError') throw e; // user cancelled the save dialog
+      // SecurityError or unsupported → fall through to in-memory blob
+    }
   }
 
-  const segments = parsed.segments;
-  if (segments.length === 0) throw new Error('No video segments found in stream');
+  // Fetch the m3u8 playlist (now safe to do async work)
+  let segments;
+  try {
+    const masterUrl  = m3u8StreamUrl(ttid);
+    const masterResp = await fetch(proxyUrl(masterUrl));
+    if (!masterResp.ok) throw new Error(`Stream fetch failed — HTTP ${masterResp.status}. The lecture may not have a recording yet.`);
+    const masterText = await masterResp.text();
+
+    const parsed = parseM3U8(masterText, masterUrl);
+    if (parsed.isMaster && parsed.streams.length > 0) {
+      const mediaResp = await fetch(proxyUrl(parsed.streams[0].url));
+      if (!mediaResp.ok) throw new Error(`Media playlist failed — HTTP ${mediaResp.status}`);
+      segments = parseM3U8(await mediaResp.text(), parsed.streams[0].url).segments;
+    } else {
+      segments = parsed.segments;
+    }
+
+    if (segments.length === 0) {
+      throw new Error(`Playlist contained no video segments.\n\nRaw response (first 400 chars):\n${masterText.slice(0, 400)}`);
+    }
+  } catch (e) {
+    if (fileWriter) try { await fileWriter.abort(); } catch {}
+    throw e;
+  }
 
   onProgress(0, 0, segments.length);
 
-  // 3. Download segments + write to file
-  if ('showSaveFilePicker' in window) {
-    // Stream directly to disk (Chrome / Edge)
-    const fileHandle = await window.showSaveFilePicker({
-      suggestedName: filename,
-      types: [{ description: 'MPEG-TS Video', accept: { 'video/mp2t': ['.ts'] } }],
-    });
-    const writable = await fileHandle.createWritable();
-    const writer   = writable.getWriter();
-    for (let i = 0; i < segments.length; i++) {
-      const r = await fetch(proxyUrl(segments[i]));
-      if (!r.ok) throw new Error(`Segment ${i + 1} failed (${r.status})`);
-      writer.write(await r.arrayBuffer());
-      onProgress((i + 1) / segments.length, i + 1, segments.length);
+  if (fileWriter) {
+    // Stream directly to disk — no memory pressure (Chrome / Edge)
+    try {
+      for (let i = 0; i < segments.length; i++) {
+        const r = await fetch(proxyUrl(segments[i]));
+        if (!r.ok) throw new Error(`Segment ${i + 1}/${segments.length} failed — HTTP ${r.status}`);
+        await fileWriter.write(await r.arrayBuffer());
+        onProgress((i + 1) / segments.length, i + 1, segments.length);
+      }
+      await fileWriter.close();
+    } catch (e) {
+      try { await fileWriter.abort(); } catch {}
+      throw e;
     }
-    await writer.close();
   } else {
-    // Fallback: buffer in memory (Firefox / Safari)
+    // Buffer in memory then trigger browser download (Firefox / Safari fallback)
     const chunks = [];
     for (let i = 0; i < segments.length; i++) {
       const r = await fetch(proxyUrl(segments[i]));
-      if (!r.ok) throw new Error(`Segment ${i + 1} failed (${r.status})`);
+      if (!r.ok) throw new Error(`Segment ${i + 1}/${segments.length} failed — HTTP ${r.status}`);
       chunks.push(await r.arrayBuffer());
       onProgress((i + 1) / segments.length, i + 1, segments.length);
     }
     const blob = new Blob(chunks, { type: 'video/mp2t' });
-    const a    = Object.assign(document.createElement('a'), {
+    const a = Object.assign(document.createElement('a'), {
       href: URL.createObjectURL(blob), download: filename,
     });
     document.body.appendChild(a);
@@ -767,7 +785,13 @@ async function startDownloadInline(ttid, filename, seqNo) {
       document.getElementById(`ldl-${ttid}`)?.addEventListener('click', () => startDownloadInline(ttid, filename, seqNo));
       return;
     }
-    wrap.innerHTML = `<span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger)" title="${e.message}">⚠ Error</span>`;
+    wrap.innerHTML = `
+      <div style="text-align:right">
+        <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ Download failed</span>
+        <span style="font-size:11px;color:var(--danger);display:block;white-space:normal;line-height:1.4">${e.message}</span>
+        <button class="btn btn-ghost btn-sm" style="margin-top:6px" id="ldl-retry-${ttid}">Retry</button>
+      </div>`;
+    document.getElementById(`ldl-retry-${ttid}`)?.addEventListener('click', () => startDownloadInline(ttid, filename, seqNo));
     console.error(e);
   }
 }

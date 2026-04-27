@@ -25,9 +25,11 @@ export async function onRequest(context) {
   let targetUrl;
   try {
     targetUrl = decodeURIComponent(raw);
-    const host = new URL(targetUrl).hostname;
-    if (!host.endsWith('impartus.com')) {
-      return json({ error: 'Only impartus.com domains are allowed' }, 403);
+    const parsed = new URL(targetUrl);
+    // Block plain HTTP to prevent SSRF against internal services; allow any HTTPS host
+    // (Impartus serves .ts segments from CDN domains, not just impartus.com)
+    if (parsed.protocol !== 'https:') {
+      return json({ error: 'Only HTTPS URLs are allowed' }, 403);
     }
   } catch {
     return json({ error: 'Invalid URL' }, 400);
