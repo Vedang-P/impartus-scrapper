@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+.impartus_creds.json
+.env
+node_modules/

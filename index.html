@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Impartus Downloader</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0d0d14;
+    --surface:  #16161f;
+    --card:     #1c1c28;
+    --border:   #2a2a3d;
+    --primary:  #6366f1;
+    --primary-h:#818cf8;
+    --danger:   #f87171;
+    --success:  #34d399;
+    --text:     #e2e8f0;
+    --muted:    #64748b;
+    --label:    #94a3b8;
+    --radius:   12px;
+  }
+
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; line-height: 1.5; }
+
+  /* ── layout ── */
+  #app { min-height: 100vh; display: flex; flex-direction: column; }
+  .view { flex: 1; display: flex; flex-direction: column; }
+
+  /* ── header ── */
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    background: var(--surface); position: sticky; top: 0; z-index: 10;
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+  .logo-icon { width: 32px; height: 32px; background: var(--primary); border-radius: 8px;
+    display: grid; place-items: center; font-size: 16px; }
+
+  /* ── forms ── */
+  label { display: block; font-size: 13px; color: var(--label); margin-bottom: 6px; font-weight: 500; }
+  input[type=text], input[type=email], input[type=password], input[type=url] {
+    width: 100%; padding: 11px 14px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 14px; outline: none; transition: border-color .15s;
+  }
+  input:focus { border-color: var(--primary); }
+  .form-row { margin-bottom: 16px; }
+
+  /* ── buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; gap: 7px; padding: 10px 18px;
+    border-radius: 8px; border: none; cursor: pointer; font-size: 14px; font-weight: 600;
+    transition: opacity .15s, transform .1s; white-space: nowrap;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+  .btn-primary  { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-h); }
+  .btn-ghost    { background: transparent; color: var(--label); border: 1px solid var(--border); }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--primary); color: var(--text); }
+  .btn-danger   { background: rgba(248,113,113,.15); color: var(--danger); border: 1px solid rgba(248,113,113,.3); }
+  .btn-sm       { padding: 7px 13px; font-size: 13px; }
+  .btn-full     { width: 100%; justify-content: center; }
+
+  /* ── login ── */
+  .login-wrap {
+    flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .login-box {
+    width: 100%; max-width: 400px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 36px 32px;
+  }
+  .login-title { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  .login-sub   { color: var(--muted); font-size: 13px; margin-bottom: 28px; }
+
+  /* ── error/info banners ── */
+  .banner {
+    padding: 11px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 16px;
+    display: none;
+  }
+  .banner.show { display: block; }
+  .banner-error   { background: rgba(248,113,113,.1); color: var(--danger); border: 1px solid rgba(248,113,113,.25); }
+  .banner-success { background: rgba(52,211,153,.1); color: var(--success); border: 1px solid rgba(52,211,153,.25); }
+
+  /* ── main content ── */
+  .content { flex: 1; padding: 28px 24px; max-width: 900px; margin: 0 auto; width: 100%; }
+
+  /* ── url paste bar ── */
+  .paste-bar {
+    display: flex; gap: 10px; align-items: flex-end;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px 22px; margin-bottom: 32px;
+  }
+  .paste-bar .form-row { flex: 1; margin: 0; }
+  .paste-bar label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+
+  /* ── sections ── */
+  .section-title {
+    font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); margin-bottom: 14px;
+  }
+
+  /* ── subject grid ── */
+  .subject-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px;
+    margin-bottom: 40px;
+  }
+  .subject-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; cursor: pointer; transition: border-color .15s, transform .1s;
+  }
+  .subject-card:hover { border-color: var(--primary); transform: translateY(-2px); }
+  .subject-name { font-weight: 600; font-size: 15px; margin-bottom: 4px; line-height: 1.3; }
+  .subject-prof { font-size: 13px; color: var(--muted); margin-bottom: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .subject-badge {
+    display: inline-block; font-size: 11px; font-weight: 600; padding: 3px 8px;
+    background: rgba(99,102,241,.15); color: var(--primary); border-radius: 20px;
+  }
+
+  /* ── lecture list ── */
+  .back-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; }
+  .back-bar .subject-info h2 { font-size: 18px; font-weight: 700; }
+  .back-bar .subject-info p  { font-size: 13px; color: var(--muted); }
+
+  .lecture-list { display: flex; flex-direction: column; gap: 10px; }
+  .lecture-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 20px; display: flex; align-items: center; gap: 16px;
+  }
+  .lecture-num {
+    flex-shrink: 0; width: 40px; height: 40px; border-radius: 8px;
+    background: rgba(99,102,241,.15); color: var(--primary);
+    display: grid; place-items: center; font-weight: 700; font-size: 14px;
+  }
+  .lecture-meta { flex: 1; min-width: 0; }
+  .lecture-topic { font-weight: 600; font-size: 14px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lecture-details { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .lecture-details span { display: flex; align-items: center; gap: 4px; }
+
+  /* ── progress bar ── */
+  .progress-wrap { flex-shrink: 0; min-width: 140px; }
+  .progress-bar-outer {
+    height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin-bottom: 4px;
+  }
+  .progress-bar-inner {
+    height: 100%; background: var(--primary); border-radius: 3px;
+    transition: width .2s; width: 0%;
+  }
+  .progress-label { font-size: 11px; color: var(--muted); text-align: right; }
+
+  /* ── single video card (from URL) ── */
+  .video-result-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 24px 26px; margin-bottom: 28px;
+  }
+  .vrc-subject { font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+    color: var(--primary); font-weight: 600; margin-bottom: 8px; }
+  .vrc-topic { font-size: 20px; font-weight: 700; margin-bottom: 12px; }
+  .vrc-pills { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+  .pill {
+    display: flex; align-items: center; gap: 5px; padding: 5px 11px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+    font-size: 12px; color: var(--label);
+  }
+  .vrc-actions { display: flex; gap: 10px; align-items: center; }
+
+  /* ── empty/loading states ── */
+  .skeleton {
+    background: linear-gradient(90deg, var(--card) 0%, var(--border) 50%, var(--card) 100%);
+    background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 8px;
+  }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+  .empty-state { text-align: center; padding: 48px 24px; color: var(--muted); }
+  .empty-state .icon { font-size: 40px; margin-bottom: 12px; }
+  .empty-state p { font-size: 14px; }
+
+  /* ── spinner ── */
+  .spinner {
+    width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.15);
+    border-top-color: #fff; border-radius: 50%; animation: spin .6s linear infinite;
+    display: inline-block; flex-shrink: 0;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── utility ── */
+  .hidden { display: none !important; }
+  .mt8 { margin-top: 8px; }
+  .tag { font-size: 11px; padding: 2px 7px; border-radius: 4px; font-weight: 600; }
+  .tag-blue { background: rgba(99,102,241,.15); color: var(--primary); }
+  .tag-green { background: rgba(52,211,153,.12); color: var(--success); }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+// ─────────────────────────────────────────────
+//  State
+// ─────────────────────────────────────────────
+const S = {
+  token:    sessionStorage.getItem('imp_token') || null,
+  baseUrl:  sessionStorage.getItem('imp_base')  || 'https://a.impartus.com',
+  subjects: null,   // cached after first fetch
+  view: 'login',    // login | dashboard | subject | video
+  currentSubject: null,
+  currentLectures: null,
+  singleLecture: null,
+  downloads: {},    // ttid → { pct, label, done, error }
+};
+
+// ─────────────────────────────────────────────
+//  API helpers
+// ─────────────────────────────────────────────
+async function api(path, opts = {}) {
+  const proxyUrl = `/proxy?url=${encodeURIComponent(S.baseUrl + path)}`;
+  const headers = { ...(opts.headers || {}) };
+  if (S.token && !headers['Authorization']) headers['Authorization'] = `Bearer ${S.token}`;
+  const res = await fetch(proxyUrl, { ...opts, headers });
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`${res.status}: ${txt.slice(0, 200)}`);
+  }
+  const ct = res.headers.get('Content-Type') || '';
+  return ct.includes('application/json') ? res.json() : res.text();
+}
+
+async function login(base, username, password) {
+  const proxyUrl = `/proxy?url=${encodeURIComponent(base + '/api/auth/signin')}`;
+  const res = await fetch(proxyUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || data.error || `Login failed (${res.status})`);
+  const token = data.token || data.JWT || data.jwt;
+  if (!token) throw new Error('No token in response. Check credentials.');
+  return token;
+}
+
+async function fetchSubjects() {
+  if (S.subjects) return S.subjects;
+  // Try common endpoints
+  let data;
+  try { data = await api('/api/subjects/hot'); } catch (_) {
+    data = await api('/api/subjects');
+  }
+  // Normalise: API may return array directly or { data: [...] }
+  S.subjects = Array.isArray(data) ? data : (data.data || data.subjects || []);
+  return S.subjects;
+}
+
+async function fetchLectures(subjectId, sessionId) {
+  const data = await api(`/api/subjects/${subjectId}/lectures/${sessionId}`);
+  return Array.isArray(data) ? data : (data.data || data.lectures || []);
+}
+
+// Try to find a single lecture by ttid (search all subjects)
+async function findLecture(ttid) {
+  const subjects = await fetchSubjects();
+  for (const sub of subjects) {
+    let lectures;
+    try { lectures = await fetchLectures(sub.subjectId, sub.sessionId); } catch { continue; }
+    const found = lectures.find(l => String(l.ttid) === String(ttid));
+    if (found) return { lecture: found, subject: sub };
+  }
+  return null;
+}
+
+// ─────────────────────────────────────────────
+//  HLS Downloader
+// ─────────────────────────────────────────────
+function m3u8StreamUrl(ttid) {
+  return `${S.baseUrl}/api/fetchvideo?ttid=${ttid}&token=${S.token}&type=index.m3u8`;
+}
+
+function proxyUrl(url) {
+  return `/proxy?url=${encodeURIComponent(url)}`;
+}
+
+function parseM3U8(text, base) {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const result = { isMaster: false, streams: [], segments: [] };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('#EXT-X-STREAM-INF')) {
+      result.isMaster = true;
+      const bwMatch = line.match(/BANDWIDTH=(\d+)/);
+      const bw = bwMatch ? parseInt(bwMatch[1]) : 0;
+      const next = lines[i + 1];
+      if (next && !next.startsWith('#')) {
+        result.streams.push({ bw, url: resolve(next, base) });
+        i++;
+      }
+    } else if (!line.startsWith('#')) {
+      result.segments.push(resolve(line, base));
+    }
+  }
+  // Highest quality first
+  result.streams.sort((a, b) => b.bw - a.bw);
+  return result;
+}
+
+function resolve(rel, base) {
+  if (/^https?:\/\//.test(rel)) return rel;
+  return new URL(rel, base).href;
+}
+
+function buildFilename(lecture, subject) {
+  const num   = String(lecture.seqNo || '?').padStart(2, '0');
+  const topic = (lecture.topic || 'Lecture').replace(/[/\\:*?"<>|]/g, '-').trim();
+  const date  = (lecture.startTime || '').slice(0, 10);
+  const prof  = (lecture.professorName || subject?.professorName || '').replace(/[/\\:*?"<>|]/g, '-').trim();
+  const sub   = (lecture.subjectName  || subject?.subjectName   || '').replace(/[/\\:*?"<>|]/g, '-').trim();
+  const parts = [num, sub, topic, date, prof].filter(Boolean);
+  return parts.join(' — ') + '.ts';
+}
+
+async function downloadLecture(ttid, filename, onProgress) {
+  // 1. Fetch master m3u8
+  const masterUrl = m3u8StreamUrl(ttid);
+  const masterResp = await fetch(proxyUrl(masterUrl));
+  if (!masterResp.ok) throw new Error(`Stream not available (${masterResp.status})`);
+  const masterText = await masterResp.text();
+
+  // 2. Resolve to a media playlist
+  let mediaUrl = masterUrl;
+  const parsed = parseM3U8(masterText, masterUrl);
+  if (parsed.isMaster && parsed.streams.length > 0) {
+    mediaUrl = parsed.streams[0].url; // highest quality
+    const mediaResp = await fetch(proxyUrl(mediaUrl));
+    if (!mediaResp.ok) throw new Error('Could not fetch media playlist');
+    const mediaText = await mediaResp.text();
+    const media = parseM3U8(mediaText, mediaUrl);
+    parsed.segments = media.segments;
+  }
+
+  const segments = parsed.segments;
+  if (segments.length === 0) throw new Error('No video segments found in stream');
+
+  onProgress(0, 0, segments.length);
+
+  // 3. Download segments + write to file
+  if ('showSaveFilePicker' in window) {
+    // Stream directly to disk (Chrome / Edge)
+    const fileHandle = await window.showSaveFilePicker({
+      suggestedName: filename,
+      types: [{ description: 'MPEG-TS Video', accept: { 'video/mp2t': ['.ts'] } }],
+    });
+    const writable = await fileHandle.createWritable();
+    const writer   = writable.getWriter();
+    for (let i = 0; i < segments.length; i++) {
+      const r = await fetch(proxyUrl(segments[i]));
+      if (!r.ok) throw new Error(`Segment ${i + 1} failed (${r.status})`);
+      writer.write(await r.arrayBuffer());
+      onProgress((i + 1) / segments.length, i + 1, segments.length);
+    }
+    await writer.close();
+  } else {
+    // Fallback: buffer in memory (Firefox / Safari)
+    const chunks = [];
+    for (let i = 0; i < segments.length; i++) {
+      const r = await fetch(proxyUrl(segments[i]));
+      if (!r.ok) throw new Error(`Segment ${i + 1} failed (${r.status})`);
+      chunks.push(await r.arrayBuffer());
+      onProgress((i + 1) / segments.length, i + 1, segments.length);
+    }
+    const blob = new Blob(chunks, { type: 'video/mp2t' });
+    const a    = Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(blob), download: filename,
+    });
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+  }
+}
+
+// ─────────────────────────────────────────────
+//  Utilities
+// ─────────────────────────────────────────────
+function ttidFromUrl(url) {
+  const m = url.match(/\/video\/(\d+)/);
+  return m ? m[1] : (url.trim().match(/^\d+$/) ? url.trim() : null);
+}
+
+function fmtDate(s) {
+  if (!s) return '—';
+  const d = new Date(s);
+  return isNaN(d) ? s.slice(0, 10) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function fmtDuration(secs) {
+  if (!secs) return '';
+  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${m}m`;
+}
+
+function el(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html.trim();
+  return t.content.firstElementChild;
+}
+
+// ─────────────────────────────────────────────
+//  Render helpers
+// ─────────────────────────────────────────────
+const app = document.getElementById('app');
+
+function renderHeader(showNav = true) {
+  return `
+    <header class="header">
+      <div class="logo">
+        <div class="logo-icon">▼</div>
+        <span>Impartus Downloader</span>
+      </div>
+      ${showNav ? `
+        <div style="display:flex;gap:10px;align-items:center">
+          <span style="font-size:12px;color:var(--muted)">${S.baseUrl.replace('https://', '')}</span>
+          <button class="btn btn-ghost btn-sm" id="btn-logout">Log out</button>
+        </div>` : ''}
+    </header>`;
+}
+
+// ─────────────────────────────────────────────
+//  Views
+// ─────────────────────────────────────────────
+
+// ── LOGIN ──
+function showLogin(errMsg) {
+  S.view = 'login';
+  app.innerHTML = `
+    <div class="view">
+      ${renderHeader(false)}
+      <div class="login-wrap">
+        <div class="login-box">
+          <div class="login-title">Sign in to Impartus</div>
+          <div class="login-sub">Enter your college Impartus credentials</div>
+          <div class="banner banner-error ${errMsg ? 'show' : ''}" id="login-err">${errMsg || ''}</div>
+          <div class="form-row">
+            <label>Impartus URL</label>
+            <input type="url" id="inp-base" value="${S.baseUrl}" placeholder="https://a.impartus.com">
+          </div>
+          <div class="form-row">
+            <label>Email / Username</label>
+            <input type="email" id="inp-user" placeholder="you@college.edu" autofocus>
+          </div>
+          <div class="form-row">
+            <label>Password</label>
+            <input type="password" id="inp-pass" placeholder="••••••••">
+          </div>
+          <button class="btn btn-primary btn-full" id="btn-login">
+            Sign in →
+          </button>
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('inp-pass').addEventListener('keydown', e => {
+    if (e.key === 'Enter') document.getElementById('btn-login').click();
+  });
+
+  document.getElementById('btn-login').addEventListener('click', async () => {
+    const base  = document.getElementById('inp-base').value.trim().replace(/\/$/, '');
+    const user  = document.getElementById('inp-user').value.trim();
+    const pass  = document.getElementById('inp-pass').value;
+    const btn   = document.getElementById('btn-login');
+    const err   = document.getElementById('login-err');
+
+    if (!user || !pass) { err.textContent = 'Please fill in all fields.'; err.classList.add('show'); return; }
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Signing in…';
+    err.classList.remove('show');
+
+    try {
+      S.token   = await login(base, user, pass);
+      S.baseUrl = base;
+      sessionStorage.setItem('imp_token', S.token);
+      sessionStorage.setItem('imp_base',  S.baseUrl);
+      await showDashboard();
+    } catch (e) {
+      err.textContent = e.message;
+      err.classList.add('show');
+      btn.disabled = false;
+      btn.innerHTML = 'Sign in →';
+    }
+  });
+}
+
+// ── DASHBOARD ──
+async function showDashboard() {
+  S.view = 'dashboard';
+  S.currentSubject = null;
+  S.singleLecture  = null;
+
+  app.innerHTML = `
+    <div class="view">
+      ${renderHeader()}
+      <div class="content">
+        <div class="paste-bar">
+          <div class="form-row">
+            <label>Paste a video URL to download</label>
+            <input type="url" id="inp-url" placeholder="https://a.impartus.com/ilc/#/video/7121601">
+          </div>
+          <button class="btn btn-primary" id="btn-fetch-url">Fetch →</button>
+        </div>
+        <div id="url-result"></div>
+        <div class="section-title">Your Subjects</div>
+        <div id="subject-grid" class="subject-grid">${skeletonCards(6)}</div>
+      </div>
+    </div>`;
+
+  bindLogout();
+  bindUrlBar();
+
+  try {
+    const subjects = await fetchSubjects();
+    renderSubjectGrid(subjects);
+  } catch (e) {
+    document.getElementById('subject-grid').innerHTML =
+      `<div class="banner banner-error show" style="grid-column:1/-1">${e.message}</div>`;
+  }
+}
+
+function skeletonCards(n) {
+  return Array.from({ length: n }, () =>
+    `<div class="subject-card"><div class="skeleton" style="height:18px;width:70%;margin-bottom:8px"></div>
+     <div class="skeleton" style="height:13px;width:50%;margin-bottom:10px"></div>
+     <div class="skeleton" style="height:22px;width:30%"></div></div>`
+  ).join('');
+}
+
+function renderSubjectGrid(subjects) {
+  const grid = document.getElementById('subject-grid');
+  if (!subjects.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="icon">📚</div><p>No subjects found</p></div>`;
+    return;
+  }
+  grid.innerHTML = subjects.map(s => `
+    <div class="subject-card" data-subject='${JSON.stringify(s).replace(/'/g, "&#39;")}'>
+      <div class="subject-name">${s.subjectName || 'Unnamed Subject'}</div>
+      <div class="subject-prof">${s.professorName || '—'}</div>
+      <span class="subject-badge">${s.subjectId}</span>
+    </div>`).join('');
+
+  grid.querySelectorAll('.subject-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const subject = JSON.parse(card.dataset.subject);
+      showSubjectLectures(subject);
+    });
+  });
+}
+
+// ── URL FETCH ──
+function bindUrlBar() {
+  const btn = document.getElementById('btn-fetch-url');
+  const inp = document.getElementById('inp-url');
+
+  const go = () => {
+    const raw = inp.value.trim();
+    if (!raw) return;
+    const ttid = ttidFromUrl(raw);
+    if (!ttid) {
+      document.getElementById('url-result').innerHTML =
+        `<div class="banner banner-error show">Could not extract a video ID from that URL.</div>`;
+      return;
+    }
+    showSingleVideo(ttid);
+  };
+
+  btn.addEventListener('click', go);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+}
+
+async function showSingleVideo(ttid) {
+  const resultEl = document.getElementById('url-result');
+  resultEl.innerHTML = `<div style="display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin-bottom:16px"><span class="spinner" style="border-top-color:var(--primary)"></span> Looking up lecture info…</div>`;
+
+  let lecture = null, subject = null;
+  try {
+    const found = await findLecture(ttid);
+    if (found) { lecture = found.lecture; subject = found.subject; }
+  } catch (_) {}
+
+  // Build card even if no metadata (fallback to bare ttid)
+  const topic   = lecture?.topic         || 'Video ' + ttid;
+  const subName = lecture?.subjectName   || subject?.subjectName || '—';
+  const prof    = lecture?.professorName || subject?.professorName || '—';
+  const date    = fmtDate(lecture?.startTime);
+  const dur     = fmtDuration(lecture?.actualDuration);
+  const num     = lecture?.seqNo ? `Lecture ${String(lecture.seqNo).padStart(2,'0')}` : `ID ${ttid}`;
+  const filename = lecture ? buildFilename(lecture, subject) : `lecture_${ttid}.ts`;
+
+  resultEl.innerHTML = `
+    <div class="video-result-card" id="vrc-${ttid}">
+      <div class="vrc-subject">${subName}</div>
+      <div class="vrc-topic">${topic}</div>
+      <div class="vrc-pills">
+        <div class="pill">🔢 ${num}</div>
+        <div class="pill">📅 ${date}</div>
+        <div class="pill">👤 ${prof}</div>
+        ${dur ? `<div class="pill">⏱ ${dur}</div>` : ''}
+      </div>
+      <div class="vrc-actions" id="vrc-actions-${ttid}">
+        <button class="btn btn-primary" id="vrc-dl-${ttid}">⬇ Download</button>
+        <span style="font-size:12px;color:var(--muted)">→ ${filename}</span>
+      </div>
+      <div id="vrc-prog-${ttid}" class="hidden" style="margin-top:14px">
+        <div class="progress-bar-outer"><div class="progress-bar-inner" id="pbar-${ttid}"></div></div>
+        <div class="progress-label" id="plabel-${ttid}">Starting…</div>
+      </div>
+    </div>`;
+
+  document.getElementById(`vrc-dl-${ttid}`).addEventListener('click', () =>
+    startDownload(ttid, filename, `vrc-prog-${ttid}`, `pbar-${ttid}`, `plabel-${ttid}`, `vrc-dl-${ttid}`)
+  );
+}
+
+// ── SUBJECT LECTURES ──
+async function showSubjectLectures(subject) {
+  S.view = 'subject';
+  S.currentSubject = subject;
+
+  app.innerHTML = `
+    <div class="view">
+      ${renderHeader()}
+      <div class="content">
+        <div class="back-bar">
+          <button class="btn btn-ghost btn-sm" id="btn-back">← Back</button>
+          <div class="subject-info">
+            <h2>${subject.subjectName || 'Subject'}</h2>
+            <p>${subject.professorName || '—'}</p>
+          </div>
+        </div>
+        <div id="lecture-list" class="lecture-list">
+          ${Array.from({length:5}, () => `
+            <div class="lecture-card">
+              <div class="skeleton" style="width:40px;height:40px;border-radius:8px;flex-shrink:0"></div>
+              <div style="flex:1"><div class="skeleton" style="height:16px;width:60%;margin-bottom:6px"></div>
+              <div class="skeleton" style="height:12px;width:40%"></div></div>
+            </div>`).join('')}
+        </div>
+      </div>
+    </div>`;
+
+  bindLogout();
+  document.getElementById('btn-back').addEventListener('click', showDashboard);
+
+  try {
+    const lectures = await fetchLectures(subject.subjectId, subject.sessionId);
+    S.currentLectures = lectures;
+    renderLectureList(lectures, subject);
+  } catch (e) {
+    document.getElementById('lecture-list').innerHTML =
+      `<div class="banner banner-error show">${e.message}</div>`;
+  }
+}
+
+function renderLectureList(lectures, subject) {
+  const list = document.getElementById('lecture-list');
+  if (!lectures.length) {
+    list.innerHTML = `<div class="empty-state"><div class="icon">🎥</div><p>No lectures found</p></div>`;
+    return;
+  }
+
+  // Sort by sequence number
+  const sorted = [...lectures].sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0));
+
+  list.innerHTML = sorted.map(lec => {
+    const num      = String(lec.seqNo || '?').padStart(2, '0');
+    const topic    = lec.topic || 'No topic';
+    const date     = fmtDate(lec.startTime);
+    const dur      = fmtDuration(lec.actualDuration);
+    const filename = buildFilename(lec, subject);
+    const ttid     = lec.ttid;
+
+    return `
+      <div class="lecture-card" id="lcard-${ttid}">
+        <div class="lecture-num">${num}</div>
+        <div class="lecture-meta">
+          <div class="lecture-topic">${topic}</div>
+          <div class="lecture-details">
+            <span>📅 ${date}</span>
+            ${dur ? `<span>⏱ ${dur}</span>` : ''}
+            <span title="${filename}" style="font-family:monospace;opacity:.7;font-size:11px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${filename}</span>
+          </div>
+        </div>
+        <div class="progress-wrap" id="lprog-wrap-${ttid}">
+          <button class="btn btn-primary btn-sm" id="ldl-${ttid}">⬇ Download</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  sorted.forEach(lec => {
+    const ttid     = lec.ttid;
+    const filename = buildFilename(lec, subject);
+    document.getElementById(`ldl-${ttid}`)?.addEventListener('click', () =>
+      startDownloadInline(ttid, filename, lec.seqNo)
+    );
+  });
+}
+
+// ─────────────────────────────────────────────
+//  Download orchestration
+// ─────────────────────────────────────────────
+async function startDownload(ttid, filename, progWrapId, pbarId, plabelId, btnId) {
+  const btn      = document.getElementById(btnId);
+  const progWrap = document.getElementById(progWrapId);
+  const pbar     = document.getElementById(pbarId);
+  const plabel   = document.getElementById(plabelId);
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Starting…';
+  progWrap.classList.remove('hidden');
+
+  try {
+    await downloadLecture(ttid, filename, (pct, done, total) => {
+      const p = Math.round(pct * 100);
+      pbar.style.width   = p + '%';
+      plabel.textContent = `${p}% — segment ${done} / ${total}`;
+      btn.innerHTML = `<span class="spinner"></span> ${p}%`;
+    });
+    btn.innerHTML = '✓ Downloaded';
+    btn.classList.remove('btn-primary');
+    btn.classList.add('tag', 'tag-green');
+    pbar.style.width   = '100%';
+    plabel.textContent = 'Complete!';
+  } catch (e) {
+    if (e.name === 'AbortError') { btn.disabled = false; btn.innerHTML = '⬇ Download'; return; }
+    btn.innerHTML = '⚠ Error';
+    btn.classList.replace('btn-primary', 'btn-danger');
+    plabel.textContent = e.message;
+    plabel.style.color = 'var(--danger)';
+    console.error(e);
+  }
+}
+
+async function startDownloadInline(ttid, filename, seqNo) {
+  const wrap = document.getElementById(`lprog-wrap-${ttid}`);
+  if (!wrap) return;
+
+  wrap.innerHTML = `
+    <div class="progress-bar-outer"><div class="progress-bar-inner" id="lpbar-${ttid}" style="width:0%"></div></div>
+    <div class="progress-label" id="lplabel-${ttid}">Starting…</div>`;
+
+  try {
+    await downloadLecture(ttid, filename, (pct, done, total) => {
+      const p = Math.round(pct * 100);
+      const bar   = document.getElementById(`lpbar-${ttid}`);
+      const label = document.getElementById(`lplabel-${ttid}`);
+      if (bar)   bar.style.width   = p + '%';
+      if (label) label.textContent = `${p}% (${done}/${total})`;
+    });
+    wrap.innerHTML = `<span class="tag tag-green">✓ Saved</span>`;
+  } catch (e) {
+    if (e.name === 'AbortError') {
+      wrap.innerHTML = `<button class="btn btn-primary btn-sm" id="ldl-${ttid}">⬇ Download</button>`;
+      document.getElementById(`ldl-${ttid}`)?.addEventListener('click', () => startDownloadInline(ttid, filename, seqNo));
+      return;
+    }
+    wrap.innerHTML = `<span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger)" title="${e.message}">⚠ Error</span>`;
+    console.error(e);
+  }
+}
+
+// ─────────────────────────────────────────────
+//  Auth helpers
+// ─────────────────────────────────────────────
+function bindLogout() {
+  document.getElementById('btn-logout')?.addEventListener('click', () => {
+    S.token = null; S.subjects = null;
+    sessionStorage.clear();
+    showLogin();
+  });
+}
+
+// ─────────────────────────────────────────────
+//  Boot
+// ─────────────────────────────────────────────
+(function init() {
+  if (S.token) {
+    showDashboard().catch(() => showLogin('Session expired. Please sign in again.'));
+  } else {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>
