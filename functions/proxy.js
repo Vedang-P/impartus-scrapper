@@ -1,7 +1,7 @@
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range',
 };
 
 function json(data, status = 200) {
@@ -29,8 +29,9 @@ export async function onRequest(context) {
     // percent-encoded URLs (inm3u8=http%3A%2F%2F...) that double-decoding breaks.
     targetUrl = raw;
     const parsed = new URL(targetUrl);
-    if (parsed.protocol !== 'https:') {
-      return json({ error: 'Only HTTPS URLs are allowed' }, 403);
+    // Allow both HTTP and HTTPS — Impartus CDN segment URLs can use plain HTTP.
+    if (!['http:', 'https:'].includes(parsed.protocol)) {
+      return json({ error: 'Only HTTP/HTTPS URLs are allowed' }, 403);
     }
   } catch {
     return json({ error: 'Invalid URL' }, 400);
@@ -41,6 +42,15 @@ export async function onRequest(context) {
   if (auth) headers['Authorization'] = auth;
   const ct = request.headers.get('Content-Type');
   if (ct) headers['Content-Type'] = ct;
+  const range = request.headers.get('Range');
+  if (range) headers['Range'] = range;
+
+  const targetOrigin = new URL(targetUrl).origin;
+  const upstreamOrigin = request.headers.get('Origin');
+  headers['Origin'] = targetOrigin;
+  headers['Referer'] = `${targetOrigin}/ilc/`;
+  headers['User-Agent'] = request.headers.get('User-Agent') || 'Mozilla/5.0';
+  if (upstreamOrigin) headers['X-Forwarded-Origin'] = upstreamOrigin;
 
   try {
     const upstream = await fetch(targetUrl, {
