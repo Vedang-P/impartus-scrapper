@@ -393,8 +393,6 @@ function decryptSegment(encryptedBuf, keyBytes, sequenceNumber) {
 }
 
 // ── Core download: given a resolved media playlist URL, download and write. ──
-// showSaveFilePicker MUST be the very first await — called by the click handler
-// before invoking this function.
 async function downloadMediaPlaylist(mediaUrl, filename, fileWriter, onProgress) {
   const mediaResp = await authFetch(mediaUrl);
   if (!mediaResp.ok) throw new Error(`Playlist unavailable — HTTP ${mediaResp.status}`);
@@ -404,41 +402,42 @@ async function downloadMediaPlaylist(mediaUrl, filename, fileWriter, onProgress)
 
   onProgress(0, 0, segments.length);
 
-  // Pre-fetch encryption key if needed
-  const firstKeyUri = segments.find(s => s.keyUri)?.keyUri;
-  let cryptoKey = null;
-  if (firstKeyUri) cryptoKey = await fetchCryptoKey(firstKeyUri);
+  // Pre-fetch all unique encryption keys up front.
+  const keyUris = [...new Set(segments.map(s => s.keyUri).filter(Boolean))];
+  for (const uri of keyUris) await fetchCryptoKey(uri);
 
-  const writeChunk = fileWriter
-    ? buf => fileWriter.write(buf)
-    : null;
-  const memChunks = fileWriter ? null : [];
+  // Download segments in parallel batches of 6, preserving order for writing.
+  const CONCURRENCY = 6;
+  const results = new Array(segments.length);
+  let done = 0;
 
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
+  for (let base = 0; base < segments.length; base += CONCURRENCY) {
+    const batch = segments.slice(base, base + CONCURRENCY);
+    await Promise.all(batch.map(async (seg, offset) => {
+      const idx = base + offset;
+      let encBuf;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const r = await authFetch(seg.url);
+        if (r.ok) { encBuf = await r.arrayBuffer(); break; }
+        if (attempt === 3) throw new Error(`Segment ${idx + 1}/${segments.length} failed — HTTP ${r.status}`);
+        await new Promise(res => setTimeout(res, attempt * 400));
+      }
+      const cryptoKey = seg.keyUri ? _keyCache[seg.keyUri] : null;
+      results[idx] = cryptoKey ? decryptSegment(encBuf, cryptoKey, seg.seq) : encBuf;
+      done++;
+      onProgress(done / segments.length, done, segments.length);
+    }));
 
-    // Refresh key if it changed mid-playlist
-    if (seg.keyUri && seg.keyUri !== firstKeyUri) {
-      cryptoKey = await fetchCryptoKey(seg.keyUri);
+    // Write this batch in order (keeps the TS stream valid).
+    for (let offset = 0; offset < batch.length; offset++) {
+      const buf = results[base + offset];
+      if (fileWriter) await fileWriter.write(buf);
     }
-
-    const r = await authFetch(seg.url);
-    if (!r.ok) throw new Error(`Segment ${i + 1}/${segments.length} — HTTP ${r.status}`);
-    const encBuf = await r.arrayBuffer();
-
-    const buf = cryptoKey
-      ? await decryptSegment(encBuf, cryptoKey, seg.seq)
-      : encBuf;
-
-    if (writeChunk) await writeChunk(buf);
-    else memChunks.push(buf);
-
-    onProgress((i + 1) / segments.length, i + 1, segments.length);
   }
 
   if (!fileWriter) {
-    // Blob fallback (Firefox / Safari)
-    const blob = new Blob(memChunks, { type: 'video/mp2t' });
+    // Blob fallback (Firefox / Safari) — collect all then trigger download.
+    const blob = new Blob(results, { type: 'video/mp2t' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
