@@ -665,12 +665,23 @@ async function api(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (S.token && !headers['Authorization']) headers['Authorization'] = `Bearer ${S.token}`;
   const res = await fetch(proxyUrl, { ...opts, headers });
+  if (res.status === 401 && S.token) { handleSessionExpired(); throw new Error('Session expired'); }
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
     throw new Error(`${res.status}: ${txt.slice(0, 200)}`);
   }
   const ct = res.headers.get('Content-Type') || '';
   return ct.includes('application/json') ? res.json() : res.text();
+}
+
+let _sessionExpiredFired = false;
+function handleSessionExpired() {
+  if (_sessionExpiredFired) return;
+  _sessionExpiredFired = true;
+  S.token = null; S.subjects = null;
+  sessionStorage.removeItem('imp_token');
+  showToast('error', 'Session expired', 'Please sign in again.');
+  setTimeout(() => { _sessionExpiredFired = false; showLogin(); }, 100);
 }
 
 async function login(base, username, password) {
@@ -714,7 +725,7 @@ async function findLecture(id) {
 // ─────────────────────────────────────────────
 //  HLS Downloader
 // ─────────────────────────────────────────────
-function m3u8StreamUrl(ttid) { return `${S.baseUrl}/api/fetchvideo?ttid=${ttid}&token=${S.token}&type=index.m3u8`; }
+function m3u8StreamUrl(ttid) { return `${S.baseUrl}/api/fetchvideo?ttid=${ttid}&type=index.m3u8`; }
 function proxyUrl(url) { return `/proxy?url=${encodeURIComponent(url)}`; }
 function authFetch(url, opts = {}) {
   const headers = { ...(opts.headers || {}) };
@@ -910,7 +921,7 @@ async function showQualityPicker(ttid, lecture, subject, wrapEl) {
   const prefQuality = localStorage.getItem('pref_quality');
   wrapEl.innerHTML = `<div class="quality-picker">${ordered.map((q, i) => {
     const active = q.label === prefQuality || (!prefQuality && q.label === '720p');
-    return `<button class="btn ${active ? 'btn-primary' : 'btn-ghost'} btn-sm" data-quality="${i}">⬇ ${q.label}</button>`;
+    return `<button class="btn ${active ? 'btn-primary' : 'btn-ghost'} btn-sm" data-quality="${i}">⬇ ${esc(q.label)}</button>`;
   }).join('')}</div>`;
   wrapEl.querySelectorAll('[data-quality]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -932,7 +943,7 @@ async function enqueueDownload(ttid, lecture, subject, quality, wrapEl) {
   const job = { id: `job-${S.queueSeq++}`, ttid, videoId: lecture?.videoId, lecture, subject, quality: quality.label, mediaUrl: quality.url, filename, status: 'queued', doneSegments: 0, totalSegments: 0, retryCount: 0, recentFailures: 0, retryNote: '', error: '', fileHandle, writer: null, abortController: null, createdAt: Date.now() };
   S.queue.push(job);
   S.queueOpen = true;
-  wrapEl.innerHTML = `<span class="tag tag-blue" style="white-space:nowrap">Queued ${quality.label}</span>`;
+  wrapEl.innerHTML = `<span class="tag tag-blue" style="white-space:nowrap">Queued ${esc(quality.label)}</span>`;
   renderDownloadQueue();
   processDownloadQueue();
 }
@@ -970,8 +981,8 @@ function renderDownloadError(wrapEl, ttid, lecture, subject, msg) {
   const retryId = `retry-${ttid}-${Date.now()}`;
   wrapEl.innerHTML = `<div style="text-align:right">
     <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ Download failed</span>
-    ${msg ? `<span style="font-size:11px;color:var(--danger);display:block;line-height:1.4;white-space:normal;margin-bottom:4px">${msg}</span>` : ''}
-    <button class="btn btn-ghost btn-sm" id="${retryId}">Retry</button></div>`;
+    ${msg ? `<span style="font-size:11px;color:var(--danger);display:block;line-height:1.4;white-space:normal;margin-bottom:4px">${esc(msg)}</span>` : ''}
+    <button class="btn btn-ghost btn-sm" id="${esc(retryId)}">Retry</button></div>`;
   document.getElementById(retryId)?.addEventListener('click', () => showQualityPicker(ttid, lecture, subject, wrapEl));
 }
 
@@ -987,6 +998,7 @@ function renderDownloadQueue() {
   document.title = (activeJob && activeJob.totalSegments)
     ? `(${Math.round(activeJob.doneSegments/activeJob.totalSegments*100)}%) Impartus Downloader`
     : 'Impartus Downloader';
+  updateUnloadGuard();
   const countLabel = items.length ? `${items.length} item${items.length===1?'':'s'}${activeCount?` · ${activeCount} active`:''}` : 'No downloads';
   host.innerHTML = `<div class="queue-panel">
     <div class="queue-head" id="queue-toggle">
@@ -1005,14 +1017,14 @@ function renderDownloadQueue() {
         const topic = job.lecture?.topic || 'Lecture';
         const num = job.lecture?.seqNo ? `Lecture ${String(job.lecture.seqNo).padStart(2,'0')}` : `ID ${job.ttid}`;
         const meta = [job.subject?.subjectName||job.lecture?.subjectName||'', job.quality, job.totalSegments?`${job.doneSegments}/${job.totalSegments} segs`:'Waiting…', job.retryCount?`${job.retryCount} retries`:''].filter(Boolean).join(' · ');
-        return `<div class="queue-item" id="queue-${job.id}">
+        return `<div class="queue-item" id="queue-${esc(job.id)}">
           <div class="queue-main">
-            <div class="queue-name">${num}: ${topic}</div>
+            <div class="queue-name">${esc(num)}: ${esc(topic)}</div>
             <div class="queue-meta">
-              <span class="status status-${job.status}">${queueStatusLabel(job.status)}</span>
-              <span>${meta}</span>
-              ${job.retryNote?`<span>${job.retryNote}</span>`:''}
-              ${job.error?`<span style="color:var(--danger)">${job.error}</span>`:''}
+              <span class="status status-${esc(job.status)}">${esc(queueStatusLabel(job.status))}</span>
+              <span>${esc(meta)}</span>
+              ${job.retryNote?`<span>${esc(job.retryNote)}</span>`:''}
+              ${job.error?`<span style="color:var(--danger)">${esc(job.error)}</span>`:''}
             </div>
           </div>
           <div class="queue-progress">
@@ -1058,6 +1070,15 @@ function lectureIdFromUrl(url) { const m = url.match(/\/video\/(\d+)/); return m
 function fmtDate(s) { if (!s) return '—'; const d=new Date(s); return isNaN(d)?s.slice(0,10):d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}); }
 function fmtDuration(secs) { if (!secs) return ''; const h=Math.floor(secs/3600),m=Math.floor((secs%3600)/60); return h?`${h}h ${m}m`:`${m}m`; }
 function el(html) { const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; }
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// Tab-close guard: warn if user tries to leave with active downloads
+function _beforeUnloadHandler(e) { e.preventDefault(); e.returnValue = ''; return ''; }
+function updateUnloadGuard() {
+  const hasActive = S.queue.some(j => ['queued','downloading'].includes(j.status));
+  if (hasActive) window.addEventListener('beforeunload', _beforeUnloadHandler);
+  else window.removeEventListener('beforeunload', _beforeUnloadHandler);
+}
 
 // ─────────────────────────────────────────────
 //  Subject accent colours
@@ -1263,7 +1284,7 @@ function showLogin(errMsg) {
           </div>
           <div class="login-section-title">Sign in</div>
           <div class="login-section-sub">Enter your college Impartus credentials</div>
-          <div class="banner banner-error ${errMsg?'show':''}" id="login-err">${errMsg||''}</div>
+          <div class="banner banner-error ${errMsg?'show':''}" id="login-err">${esc(errMsg||'')}</div>
           <div class="form-row">
             <label>Impartus URL</label>
             <input type="url" id="inp-base" value="${S.baseUrl}" placeholder="https://a.impartus.com">
@@ -1385,7 +1406,7 @@ async function showDashboard() {
       <div class="error-card" style="grid-column:1/-1">
         <div class="error-card-icon">⚠</div>
         <div class="error-card-title">Couldn't load subjects</div>
-        <div class="error-card-msg">${e.message}</div>
+        <div class="error-card-msg">${esc(e.message)}</div>
         <button class="btn btn-primary btn-sm" id="btn-retry-subjects">Try again</button>
       </div>`;
     document.getElementById('stats-bar').innerHTML = '';
@@ -1430,9 +1451,9 @@ function renderSubjectGrid(subjects) {
         <span class="subject-initials">${initials}</span>
       </div>
       <div class="subject-card-body">
-        <div class="subject-name">${s.subjectName||'Unnamed Subject'}</div>
-        <div class="subject-prof">${s.professorName||'—'}</div>
-        <span class="subject-badge">${s.subjectId}</span>
+        <div class="subject-name">${esc(s.subjectName||'Unnamed Subject')}</div>
+        <div class="subject-prof">${esc(s.professorName||'—')}</div>
+        <span class="subject-badge">${esc(s.subjectId)}</span>
       </div>
     </div>`;
   }).join('');
@@ -1472,17 +1493,17 @@ async function showSingleVideo(lectureId) {
   const date    = fmtDate(lecture?.startTime);
   const dur     = fmtDuration(lecture?.actualDuration);
   const num     = lecture?.seqNo?`Lecture ${String(lecture.seqNo).padStart(2,'0')}`:`ID ${lectureId}`;
-  resultEl.innerHTML = `<div class="video-result-card" id="vrc-${effectiveTtid}">
-    <div class="vrc-subject">${subName}</div>
-    <div class="vrc-topic">${topic}</div>
+  resultEl.innerHTML = `<div class="video-result-card" id="vrc-${esc(effectiveTtid)}">
+    <div class="vrc-subject">${esc(subName)}</div>
+    <div class="vrc-topic">${esc(topic)}</div>
     <div class="vrc-pills">
-      <div class="pill">🔢 ${num}</div>
-      <div class="pill">📅 ${date}</div>
-      <div class="pill">👤 ${prof}</div>
-      ${dur?`<div class="pill">⏱ ${dur}</div>`:''}
+      <div class="pill">🔢 ${esc(num)}</div>
+      <div class="pill">📅 ${esc(date)}</div>
+      <div class="pill">👤 ${esc(prof)}</div>
+      ${dur?`<div class="pill">⏱ ${esc(dur)}</div>`:''}
     </div>
-    <div class="vrc-actions" id="vrc-dl-wrap-${effectiveTtid}">
-      <button class="btn btn-primary" id="vrc-dl-${effectiveTtid}">⬇ Download</button>
+    <div class="vrc-actions" id="vrc-dl-wrap-${esc(effectiveTtid)}">
+      <button class="btn btn-primary" id="vrc-dl-${esc(effectiveTtid)}">⬇ Download</button>
     </div>
   </div>`;
   document.getElementById(`vrc-dl-${effectiveTtid}`).addEventListener('click', () =>
@@ -1507,7 +1528,7 @@ async function showSubjectLectures(subject) {
         <div class="breadcrumb">
           <a id="btn-back">Your Subjects</a>
           <span class="sep">/</span>
-          <span class="current">${subject.subjectName||'Subject'}</span>
+          <span class="current">${esc(subject.subjectName||'Subject')}</span>
         </div>
         <div class="back-bar-actions">
           <button class="btn btn-ghost btn-sm" id="btn-download-all" title="Download all lectures">⬇ Download All</button>
@@ -1518,8 +1539,8 @@ async function showSubjectLectures(subject) {
         <img class="subject-hero-img" src="${img}" alt="" loading="lazy">
         <div class="subject-hero-overlay"></div>
         <div class="subject-hero-text">
-          <h2>${subject.subjectName||'Subject'}</h2>
-          <p>${subject.professorName||'—'}</p>
+          <h2>${esc(subject.subjectName||'Subject')}</h2>
+          <p>${esc(subject.professorName||'—')}</p>
         </div>
       </div>
       <div id="download-queue"></div>
@@ -1562,7 +1583,7 @@ async function showSubjectLectures(subject) {
       <div class="error-card">
         <div class="error-card-icon">⚠</div>
         <div class="error-card-title">Couldn't load lectures</div>
-        <div class="error-card-msg">${e.message}</div>
+        <div class="error-card-msg">${esc(e.message)}</div>
         <button class="btn btn-primary btn-sm" id="btn-retry-lectures">Try again</button>
       </div>`;
     document.getElementById('btn-retry-lectures')?.addEventListener('click', () => showSubjectLectures(subject));
@@ -1580,18 +1601,18 @@ function renderLectureList(lectures, subject) {
     const dur  = fmtDuration(lec.actualDuration);
     const filename = buildFilename(lec, subject);
     const ttid = lec.ttid;
-    return `<div class="lecture-card" id="lcard-${ttid}">
-      <div class="lecture-num">${num}</div>
+    return `<div class="lecture-card" id="lcard-${esc(ttid)}">
+      <div class="lecture-num">${esc(num)}</div>
       <div class="lecture-meta">
-        <div class="lecture-topic">${topic}</div>
+        <div class="lecture-topic">${esc(topic)}</div>
         <div class="lecture-details">
-          <span>📅 ${date}</span>
-          ${dur?`<span>⏱ ${dur}</span>`:''}
-          <span title="${filename}" style="font-family:monospace;opacity:.55;font-size:11px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${filename}</span>
+          <span>📅 ${esc(date)}</span>
+          ${dur?`<span>⏱ ${esc(dur)}</span>`:''}
+          <span title="${esc(filename)}" style="font-family:monospace;opacity:.55;font-size:11px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(filename)}</span>
         </div>
       </div>
-      <div class="progress-wrap" id="lprog-wrap-${ttid}">
-        <button class="btn btn-primary btn-sm" id="ldl-${ttid}">⬇ Download</button>
+      <div class="progress-wrap" id="lprog-wrap-${esc(ttid)}">
+        <button class="btn btn-primary btn-sm" id="ldl-${esc(ttid)}">⬇ Download</button>
       </div>
     </div>`;
   }).join('');
@@ -1643,8 +1664,8 @@ function showToast(type, title, msg) {
   const toastEl = el(`<div class="toast toast-${type}" data-toast-id="${id}">
     <span class="toast-icon" style="color:${color}">${icon}</span>
     <div class="toast-body">
-      <div class="toast-title">${title}</div>
-      <div class="toast-msg" title="${msg.replace(/"/g,'&quot;')}">${msg}</div>
+      <div class="toast-title">${esc(title)}</div>
+      <div class="toast-msg" title="${esc(msg)}">${esc(msg)}</div>
     </div>
     <button class="toast-close" aria-label="Close">×</button>
   </div>`);
