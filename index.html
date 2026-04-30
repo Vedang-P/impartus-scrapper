@@ -381,6 +381,17 @@
   .banner-error   { background: rgba(248,113,113,.09); color: var(--danger); border: 1px solid rgba(248,113,113,.22); }
   .banner-success { background: rgba(52,211,153,.09);  color: var(--success); border: 1px solid rgba(52,211,153,.22); }
 
+  /* ── error card (full-area error state) ── */
+  .error-card {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 48px 32px; text-align: center;
+    background: var(--card); border: 1px solid rgba(248,113,113,.2);
+    border-radius: var(--radius); max-width: 480px; margin: 32px auto;
+  }
+  .error-card-icon { font-size: 36px; line-height: 1; color: var(--danger); }
+  .error-card-title { font-size: 16px; font-weight: 700; color: var(--text); }
+  .error-card-msg { font-size: 13px; color: var(--muted); max-width: 360px; }
+
   /* ══════════════════════════════════════════
      DASHBOARD CONTENT  (full width)
   ══════════════════════════════════════════ */
@@ -1370,8 +1381,15 @@ async function showDashboard() {
       renderSubjectGrid(q ? subjects.filter(s=>(s.subjectName||'').toLowerCase().includes(q)) : subjects, true);
     });
   } catch (e) {
-    document.getElementById('subject-grid').innerHTML = `<div class="banner banner-error show" style="grid-column:1/-1">${e.message}</div>`;
+    document.getElementById('subject-grid').innerHTML = `
+      <div class="error-card" style="grid-column:1/-1">
+        <div class="error-card-icon">⚠</div>
+        <div class="error-card-title">Couldn't load subjects</div>
+        <div class="error-card-msg">${e.message}</div>
+        <button class="btn btn-primary btn-sm" id="btn-retry-subjects">Try again</button>
+      </div>`;
     document.getElementById('stats-bar').innerHTML = '';
+    document.getElementById('btn-retry-subjects')?.addEventListener('click', showDashboard);
   }
 }
 
@@ -1492,6 +1510,7 @@ async function showSubjectLectures(subject) {
           <span class="current">${subject.subjectName||'Subject'}</span>
         </div>
         <div class="back-bar-actions">
+          <button class="btn btn-ghost btn-sm" id="btn-download-all" title="Download all lectures">⬇ Download All</button>
           <button class="btn btn-ghost btn-sm" id="btn-back2">← Back</button>
         </div>
       </div>
@@ -1517,18 +1536,36 @@ async function showSubjectLectures(subject) {
     </div>
   </div>`;
 
+  // bindLogout already wires hdr-logo-click → showDashboard; don't add a second listener
   bindLogout(); bindThemeToggle(); renderDownloadQueue();
   document.getElementById('btn-back')?.addEventListener('click', showDashboard);
   document.getElementById('btn-back2')?.addEventListener('click', showDashboard);
-  document.getElementById('hdr-logo-click')?.addEventListener('click', showDashboard);
+  document.getElementById('btn-download-all')?.addEventListener('click', () => {
+    const lectures = S.currentLectures;
+    if (!lectures?.length) return;
+    const sorted = [...lectures].sort((a,b)=>(a.seqNo||0)-(b.seqNo||0));
+    sorted.forEach(lec => {
+      const ttid = lec.ttid;
+      if (!S.queue.find(j => j.ttid === ttid)) {
+        showQualityPicker(ttid, lec, subject, document.getElementById(`lprog-wrap-${ttid}`));
+      }
+    });
+  });
 
   try {
     const lectures = await fetchLectures(subject.subjectId, subject.sessionId);
     S.currentLectures = lectures;
     renderLectureList(lectures, subject);
   } catch (e) {
-    document.getElementById('lecture-list').innerHTML =
-      `<div class="empty-state"><div class="icon">⚠️</div><p style="color:var(--danger)">${e.message}</p></div>`;
+    const listEl = document.getElementById('lecture-list');
+    listEl.innerHTML = `
+      <div class="error-card">
+        <div class="error-card-icon">⚠</div>
+        <div class="error-card-title">Couldn't load lectures</div>
+        <div class="error-card-msg">${e.message}</div>
+        <button class="btn btn-primary btn-sm" id="btn-retry-lectures">Try again</button>
+      </div>`;
+    document.getElementById('btn-retry-lectures')?.addEventListener('click', () => showSubjectLectures(subject));
   }
 }
 
