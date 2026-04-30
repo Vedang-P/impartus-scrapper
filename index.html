@@ -832,26 +832,52 @@ async function fetchSegmentWithRetry(job, seg, idx) {
 }
 
 async function downloadQueuedJob(job) {
-  const mediaResp = await authFetch(job.mediaUrl, { signal: job.abortController.signal });
-  if (!mediaResp.ok) throw new Error(`Playlist unavailable — HTTP ${mediaResp.status}`);
-  const parsed = parseM3U8(await mediaResp.text(), job.mediaUrl);
-  const segments = parsed.segments;
-  if (!segments.length) throw new Error('Playlist returned no segments. The recording may still be processing.');
-  updateJob(job, { totalSegments: segments.length, doneSegments: 0, retryNote: '' });
+  let segments, results;
+
+  if (job._segments && job._results) {
+    // Resume: reuse cached segment list and already-downloaded buffers
+    segments = job._segments;
+    results  = job._results;
+    const alreadyDone = results.filter(r => r != null).length;
+    job.totalSegments = segments.length;
+    job.doneSegments  = alreadyDone;
+    job.retryNote     = alreadyDone > 0 ? `Resuming from segment ${alreadyDone + 1}/${segments.length}…` : 'Retrying…';
+    renderDownloadQueue();
+  } else {
+    // Fresh start: fetch playlist
+    const mediaResp = await authFetch(job.mediaUrl, { signal: job.abortController.signal });
+    if (!mediaResp.ok) throw new Error(`Playlist unavailable — HTTP ${mediaResp.status}`);
+    const parsed = parseM3U8(await mediaResp.text(), job.mediaUrl);
+    segments = parsed.segments;
+    if (!segments.length) throw new Error('Playlist returned no segments. The recording may still be processing.');
+    results = new Array(segments.length);
+    updateJob(job, { totalSegments: segments.length, doneSegments: 0, retryNote: '' });
+    // Cache on job so retry can resume
+    job._segments = segments;
+    job._results  = results;
+  }
+
+  // Pre-fetch all encryption keys (cached, so safe to call again)
   const keyUris = [...new Set(segments.map(s => s.keyUri).filter(Boolean))];
   for (const uri of keyUris) await fetchCryptoKey(uri);
-  const results = new Array(segments.length);
+
+  // Download only segments we don't have yet
   for (let base = 0; base < segments.length;) {
     const workerCount = job.recentFailures >= 3 ? 2 : 4;
     const batch = segments.slice(base, base + workerCount);
     await Promise.all(batch.map(async (seg, offset) => {
       const idx = base + offset;
+      if (results[idx] != null) return; // already downloaded in a previous attempt
       results[idx] = await fetchSegmentWithRetry(job, seg, idx);
       updateJob(job, { doneSegments: job.doneSegments + 1 });
     }));
-    if (job.recentFailures >= 3 && workerCount === 2 && batch.every((_, offset) => results[base + offset])) job.recentFailures = 0;
+    if (job.recentFailures >= 3 && workerCount === 2 && batch.every((_, offset) => results[base + offset] != null)) {
+      job.recentFailures = 0;
+    }
     base += batch.length;
   }
+
+  // Write all segments to file (always from the beginning — file was aborted on prior failure)
   for (const buf of results) {
     if (job.abortController.signal.aborted) throw new DOMException('Download canceled', 'AbortError');
     if (job.writer) await job.writer.write(buf);
@@ -996,9 +1022,19 @@ function renderDownloadQueue() {
 }
 
 function retryJob(jobId) {
-  const old = getJob(jobId);
-  if (!old) return;
-  S.queue.push({ ...old, id:`job-${S.queueSeq++}`, status:'queued', doneSegments:0, totalSegments:0, retryCount:0, recentFailures:0, retryNote:'', error:'', writer:null, abortController:null, createdAt:Date.now() });
+  const job = getJob(jobId);
+  if (!job) return;
+  // Mutate in-place so _segments / _results cache is preserved for resume
+  job.status          = 'queued';
+  job.recentFailures  = 0;
+  job.retryNote       = '';
+  job.error           = '';
+  job.writer          = null;
+  job.abortController = null;
+  // Recompute doneSegments from what's actually in the cache
+  if (job._results) {
+    job.doneSegments = job._results.filter(r => r != null).length;
+  }
   S.queueOpen = true;
   renderDownloadQueue();
   processDownloadQueue();
