@@ -854,58 +854,51 @@ async function fetchSegmentWithRetry(job, seg, idx) {
 }
 
 async function downloadQueuedJob(job) {
-  let segments, results;
+  // Always re-fetch playlist on (re)start. With streaming writes we can't resume
+  // mid-file — the writer was aborted on prior failure, so we restart from byte 0.
+  const mediaResp = await authFetch(job.mediaUrl, { signal: job.abortController.signal });
+  if (!mediaResp.ok) throw new Error(`Playlist unavailable — HTTP ${mediaResp.status}`);
+  const parsed = parseM3U8(await mediaResp.text(), job.mediaUrl);
+  const segments = parsed.segments;
+  if (!segments.length) throw new Error('Playlist returned no segments. The recording may still be processing.');
+  updateJob(job, { totalSegments: segments.length, doneSegments: 0, retryNote: '' });
 
-  if (job._segments && job._results) {
-    // Resume: reuse cached segment list and already-downloaded buffers
-    segments = job._segments;
-    results  = job._results;
-    const alreadyDone = results.filter(r => r != null).length;
-    job.totalSegments = segments.length;
-    job.doneSegments  = alreadyDone;
-    job.retryNote     = alreadyDone > 0 ? `Resuming from segment ${alreadyDone + 1}/${segments.length}…` : 'Retrying…';
-    renderDownloadQueue();
-  } else {
-    // Fresh start: fetch playlist
-    const mediaResp = await authFetch(job.mediaUrl, { signal: job.abortController.signal });
-    if (!mediaResp.ok) throw new Error(`Playlist unavailable — HTTP ${mediaResp.status}`);
-    const parsed = parseM3U8(await mediaResp.text(), job.mediaUrl);
-    segments = parsed.segments;
-    if (!segments.length) throw new Error('Playlist returned no segments. The recording may still be processing.');
-    results = new Array(segments.length);
-    updateJob(job, { totalSegments: segments.length, doneSegments: 0, retryNote: '' });
-    // Cache on job so retry can resume
-    job._segments = segments;
-    job._results  = results;
-  }
-
-  // Pre-fetch all encryption keys (cached, so safe to call again)
   const keyUris = [...new Set(segments.map(s => s.keyUri).filter(Boolean))];
   for (const uri of keyUris) await fetchCryptoKey(uri);
 
-  // Download only segments we don't have yet
+  // Streaming model: download in parallel batches, write segments to disk in order
+  // as soon as the next-in-line is ready. Memory stays bounded to ~workerCount segments.
+  const buffered = new Map(); // idx → ArrayBuffer (download buffer awaiting write)
+  const blobChunks = job.writer ? null : []; // fallback for browsers without File System Access
+  let writeIndex = 0;
+
+  async function flushReady() {
+    while (buffered.has(writeIndex)) {
+      if (job.abortController.signal.aborted) throw new DOMException('Download canceled', 'AbortError');
+      const buf = buffered.get(writeIndex);
+      buffered.delete(writeIndex);
+      if (job.writer) await job.writer.write(buf);
+      else blobChunks.push(buf);
+      writeIndex++;
+    }
+  }
+
   for (let base = 0; base < segments.length;) {
     const workerCount = job.recentFailures >= 3 ? 2 : 4;
     const batch = segments.slice(base, base + workerCount);
     await Promise.all(batch.map(async (seg, offset) => {
       const idx = base + offset;
-      if (results[idx] != null) return; // already downloaded in a previous attempt
-      results[idx] = await fetchSegmentWithRetry(job, seg, idx);
+      const buf = await fetchSegmentWithRetry(job, seg, idx);
+      buffered.set(idx, buf);
       updateJob(job, { doneSegments: job.doneSegments + 1 });
     }));
-    if (job.recentFailures >= 3 && workerCount === 2 && batch.every((_, offset) => results[base + offset] != null)) {
-      job.recentFailures = 0;
-    }
+    await flushReady();
+    if (job.recentFailures >= 3 && workerCount === 2) job.recentFailures = 0;
     base += batch.length;
   }
 
-  // Write all segments to file (always from the beginning — file was aborted on prior failure)
-  for (const buf of results) {
-    if (job.abortController.signal.aborted) throw new DOMException('Download canceled', 'AbortError');
-    if (job.writer) await job.writer.write(buf);
-  }
   if (!job.writer) {
-    const blob = new Blob(results, { type: 'video/mp2t' });
+    const blob = new Blob(blobChunks, { type: 'video/mp2t' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: job.filename });
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
@@ -930,6 +923,39 @@ async function showQualityPicker(ttid, lecture, subject, wrapEl) {
       enqueueDownload(ttid, lecture, subject, q, wrapEl);
     });
   });
+}
+
+async function downloadAllLectures(lectures, subject) {
+  if (!lectures?.length) return;
+  let dirHandle = null;
+  if ('showDirectoryPicker' in window && !SKIP_FILE_PICKER) {
+    try { dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' }); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const prefQ = localStorage.getItem('pref_quality') || '720p';
+  const sorted = [...lectures].sort((a,b)=>(a.seqNo||0)-(b.seqNo||0));
+  showToast('success', 'Bulk download', `Queueing ${sorted.length} lectures at ${prefQ}…`);
+  let queued = 0;
+  for (const lec of sorted) {
+    const ttid = lec.ttid;
+    if (S.queue.find(j => j.ttid === ttid && !['failed','canceled'].includes(j.status))) continue;
+    let qualities;
+    try { qualities = await fetchQualities(ttid); }
+    catch (e) { showToast('error', `Lecture ${lec.seqNo||ttid} skipped`, e.message); continue; }
+    const ordered = [...qualities].sort((a,b)=>(a.label===prefQ?-1:b.label===prefQ?1:b.bw-a.bw));
+    const q = ordered[0];
+    const filename = buildFilename(lec, subject, q.label);
+    let fileHandle = null;
+    if (dirHandle) {
+      try { fileHandle = await dirHandle.getFileHandle(filename, { create: true }); }
+      catch (e) { showToast('error', `Couldn't create file`, filename); continue; }
+    }
+    S.queue.push({ id: `job-${S.queueSeq++}`, ttid, videoId: lec.videoId, lecture: lec, subject, quality: q.label, mediaUrl: q.url, filename, status: 'queued', doneSegments: 0, totalSegments: 0, retryCount: 0, recentFailures: 0, retryNote: '', error: '', fileHandle, writer: null, abortController: null, createdAt: Date.now() });
+    queued++;
+    S.queueOpen = true;
+    renderDownloadQueue();
+  }
+  if (queued) processDownloadQueue();
 }
 
 async function enqueueDownload(ttid, lecture, subject, quality, wrapEl) {
@@ -1047,17 +1073,14 @@ function renderDownloadQueue() {
 function retryJob(jobId) {
   const job = getJob(jobId);
   if (!job) return;
-  // Mutate in-place so _segments / _results cache is preserved for resume
-  job.status          = 'queued';
-  job.recentFailures  = 0;
-  job.retryNote       = '';
-  job.error           = '';
-  job.writer          = null;
+  job.status = 'queued';
+  job.doneSegments = 0;
+  job.totalSegments = 0;
+  job.recentFailures = 0;
+  job.retryNote = '';
+  job.error = '';
+  job.writer = null;
   job.abortController = null;
-  // Recompute doneSegments from what's actually in the cache
-  if (job._results) {
-    job.doneSegments = job._results.filter(r => r != null).length;
-  }
   S.queueOpen = true;
   renderDownloadQueue();
   processDownloadQueue();
@@ -1562,15 +1585,7 @@ async function showSubjectLectures(subject) {
   document.getElementById('btn-back')?.addEventListener('click', showDashboard);
   document.getElementById('btn-back2')?.addEventListener('click', showDashboard);
   document.getElementById('btn-download-all')?.addEventListener('click', () => {
-    const lectures = S.currentLectures;
-    if (!lectures?.length) return;
-    const sorted = [...lectures].sort((a,b)=>(a.seqNo||0)-(b.seqNo||0));
-    sorted.forEach(lec => {
-      const ttid = lec.ttid;
-      if (!S.queue.find(j => j.ttid === ttid)) {
-        showQualityPicker(ttid, lec, subject, document.getElementById(`lprog-wrap-${ttid}`));
-      }
-    });
+    downloadAllLectures(S.currentLectures, subject);
   });
 
   try {
