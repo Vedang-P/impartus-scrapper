@@ -611,7 +611,7 @@
 <div id="app"></div>
 <div id="toast-container"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" integrity="sha512-a+SUDuwNzXDvz4XrIcXHuCf089/iJAoN4lmrXJg18XnduKK6YlDHNRalv4yd1N40OKI80tFidF+rqTFKGPoWFQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 // ── theme init ──
 (function(){ const t=localStorage.getItem('theme')||'dark'; document.documentElement.setAttribute('data-theme',t); })();
@@ -757,21 +757,36 @@ function qualityLabel(url, bw) { const m = url.match(/(\d{3,4})x(\d{3,4})/); if 
 
 function buildFilename(lecture, subject, quality = '720p') {
   const num   = String(lecture.seqNo || '?').padStart(2, '0');
-  const topic = (lecture.topic || 'Lecture').replace(/[/\\:*?"<>|]/g, '-').trim();
   const date  = (lecture.startTime || '').slice(0, 10);
   const prof  = (lecture.professorName || subject?.professorName || '').replace(/[/\\:*?"<>|]/g, '-').trim();
   const sub   = (lecture.subjectName  || subject?.subjectName   || '').replace(/[/\\:*?"<>|]/g, '-').trim();
-  return [num, sub, topic, date, prof, quality].filter(Boolean).join(' — ') + '.ts';
+  let topic   = (lecture.topic || 'Lecture').replace(/[/\\:*?"<>|]/g, '-').trim();
+  // Most filesystems cap names at 255 bytes. Truncate the topic (most variable
+  // segment) so the rest of the metadata survives.
+  const join = (t) => [num, sub, t, date, prof, quality].filter(Boolean).join(' — ') + '.ts';
+  let out = join(topic);
+  const MAX = 200; // leaves headroom for non-ASCII expansion + separators
+  if (out.length > MAX) {
+    const overflow = out.length - MAX;
+    topic = topic.length > overflow + 3 ? topic.slice(0, topic.length - overflow - 1) + '…' : topic.slice(0, 20) + '…';
+    out = join(topic);
+  }
+  return out;
 }
 
+const _qualityCache = new Map(); // ttid → streams[]
 async function fetchQualities(ttid) {
+  if (_qualityCache.has(ttid)) return _qualityCache.get(ttid);
   const masterUrl = m3u8StreamUrl(ttid);
   const masterResp = await authFetch(masterUrl);
   if (!masterResp.ok) throw new Error(`Stream unavailable — HTTP ${masterResp.status}. This lecture may not have been recorded yet.`);
   const masterText = await masterResp.text();
   const parsed = parseM3U8(masterText, masterUrl);
-  if (parsed.isMaster && parsed.streams.length > 0) return parsed.streams;
-  return [{ bw: 0, url: masterUrl, label: 'Default' }];
+  const streams = (parsed.isMaster && parsed.streams.length > 0)
+    ? parsed.streams
+    : [{ bw: 0, url: masterUrl, label: 'Default' }];
+  _qualityCache.set(ttid, streams);
+  return streams;
 }
 
 const _keyCache = {};
@@ -833,9 +848,12 @@ function updateJob(job, patch = {}) {
 function jobPercent(job) { return job.totalSegments ? Math.round((job.doneSegments / job.totalSegments) * 100) : 0; }
 function getJob(jobId) { return S.queue.find(j => j.id === jobId); }
 
+const MAX_ATTEMPTS_PER_SEG = 4;   // proxy already retries underneath
+const MAX_RETRIES_PER_JOB  = 80;  // safety cap to prevent runaway requests
 async function fetchSegmentWithRetry(job, seg, idx) {
-  for (let attempt = 1; attempt <= 8; attempt++) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_SEG; attempt++) {
     if (job.abortController.signal.aborted) throw new DOMException('Download canceled', 'AbortError');
+    if (job.retryCount > MAX_RETRIES_PER_JOB) throw new Error(`Too many retries (${job.retryCount}). Aborting.`);
     try {
       const resp = await authFetch(seg.url, { signal: job.abortController.signal });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -846,8 +864,8 @@ async function fetchSegmentWithRetry(job, seg, idx) {
       if (job.abortController.signal.aborted || e.name === 'AbortError') throw e;
       job.retryCount++;
       if (isRetryableDownloadError(e)) job.recentFailures++;
-      updateJob(job, { retryNote: `Retrying segment ${idx + 1}, attempt ${attempt}/8` });
-      if (attempt === 8) throw new Error(`Segment ${idx + 1}/${job.totalSegments} failed after retries: ${e.message}`);
+      updateJob(job, { retryNote: `Retrying segment ${idx + 1}, attempt ${attempt}/${MAX_ATTEMPTS_PER_SEG}` });
+      if (attempt === MAX_ATTEMPTS_PER_SEG) throw new Error(`Segment ${idx + 1}/${job.totalSegments} failed after retries: ${e.message}`);
       await sleep(retryDelay(attempt));
     }
   }
@@ -1025,6 +1043,7 @@ function renderDownloadQueue() {
     ? `(${Math.round(activeJob.doneSegments/activeJob.totalSegments*100)}%) Impartus Downloader`
     : 'Impartus Downloader';
   updateUnloadGuard();
+  const completedCount = items.filter(j => ['saved','failed','canceled'].includes(j.status)).length;
   const countLabel = items.length ? `${items.length} item${items.length===1?'':'s'}${activeCount?` · ${activeCount} active`:''}` : 'No downloads';
   host.innerHTML = `<div class="queue-panel">
     <div class="queue-head" id="queue-toggle">
@@ -1034,6 +1053,7 @@ function renderDownloadQueue() {
       </div>
       <div style="display:flex;align-items:center;gap:10px">
         <span class="queue-count">${countLabel}</span>
+        ${completedCount ? `<button class="btn btn-ghost btn-sm" id="queue-clear" title="Clear completed">Clear completed</button>` : ''}
         <span class="queue-chevron ${S.queueOpen?'open':''}">▼</span>
       </div>
     </div>
@@ -1066,6 +1086,11 @@ function renderDownloadQueue() {
     </div></div>` : ''}
   </div>`;
   document.getElementById('queue-toggle')?.addEventListener('click', () => { S.queueOpen=!S.queueOpen; renderDownloadQueue(); });
+  document.getElementById('queue-clear')?.addEventListener('click', e => {
+    e.stopPropagation();
+    S.queue = S.queue.filter(j => !['saved','failed','canceled'].includes(j.status));
+    renderDownloadQueue();
+  });
   host.querySelectorAll('[data-cancel-job]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); cancelJob(b.dataset.cancelJob); }));
   host.querySelectorAll('[data-retry-job]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); retryJob(b.dataset.retryJob); }));
 }
@@ -1108,7 +1133,12 @@ function updateUnloadGuard() {
 // ─────────────────────────────────────────────
 const ACCENT_COLORS = ['#6366f1','#a855f7','#ec4899','#f59e0b','#10b981','#3b82f6','#14b8a6','#f97316','#ef4444','#84cc16'];
 function subjectAccent(id) { return ACCENT_COLORS[Math.abs(id || 0) % ACCENT_COLORS.length]; }
-function subjectInitials(name) { if (!name) return '??'; const w=name.trim().split(/\s+/); return (w.length>=2?w[0][0]+w[1][0]:name.slice(0,2)).toUpperCase(); }
+function subjectInitials(name) {
+  const n = (name || '').trim();
+  if (!n) return '??';
+  const w = n.split(/\s+/);
+  return (w.length >= 2 ? (w[0][0] || '') + (w[1][0] || '') : n.slice(0, 2)).toUpperCase() || '??';
+}
 
 // Unsplash subject imagery — deterministic per card index
 const SUBJECT_IMGS = [
@@ -1310,7 +1340,14 @@ function showLogin(errMsg) {
           <div class="banner banner-error ${errMsg?'show':''}" id="login-err">${esc(errMsg||'')}</div>
           <div class="form-row">
             <label>Impartus URL</label>
-            <input type="url" id="inp-base" value="${S.baseUrl}" placeholder="https://a.impartus.com">
+            <input type="url" id="inp-base" value="${esc(S.baseUrl)}" placeholder="https://a.impartus.com" list="impartus-bases">
+            <datalist id="impartus-bases">
+              <option value="https://a.impartus.com">
+              <option value="https://bits-pilani.impartus.com">
+              <option value="https://nitc.impartus.com">
+              <option value="https://nitt.impartus.com">
+              <option value="https://vit.impartus.com">
+            </datalist>
           </div>
           <div class="form-row">
             <label>Email / Username</label>
@@ -1644,9 +1681,17 @@ function renderLectureList(lectures, subject) {
 // ─────────────────────────────────────────────
 function bindLogout() {
   document.getElementById('btn-logout')?.addEventListener('click', () => {
-    S.token=null; S.subjects=null;
+    S.token = null;
+    S.subjects = null;
+    S.queue = [];
+    S.activeJobId = null;
+    S.currentLectures = null;
+    S.currentSubject = null;
+    for (const k in _keyCache) delete _keyCache[k];
+    _qualityCache.clear();
     document.removeEventListener('keydown', handleKeyShortcut);
-    sessionStorage.clear(); showLanding();
+    sessionStorage.clear();
+    showLanding();
   });
   document.getElementById('hdr-logo-click')?.addEventListener('click', () => {
     if (S.view !== 'dashboard') showDashboard();
