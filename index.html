@@ -3,494 +3,594 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Impartus Downloader</title>
+<title>Impartus Downloader — Lectures, Offline</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400&display=swap" rel="stylesheet">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   /* ── design tokens ── */
   :root {
-    --bg:           #09090f;
-    --surface:      #111118;
-    --card:         #17171f;
-    --border:       #252535;
+    --bg:           #06060e;
+    --surface:      #0e0e1a;
+    --card:         #141421;
+    --border:       #1e1e30;
     --primary:      #6366f1;
     --primary-h:    #818cf8;
-    --primary-glow: rgba(99,102,241,.18);
+    --primary-glow: rgba(99,102,241,.2);
+    --primary-dim:  rgba(99,102,241,.08);
     --danger:       #f87171;
     --success:      #34d399;
-    --text:         #f1f5f9;
-    --muted:        #64748b;
-    --label:        #94a3b8;
+    --text:         #f0f2ff;
+    --muted:        #5a6484;
+    --label:        #8892b0;
     --radius:       14px;
-    --shadow-sm:    0 2px 8px rgba(0,0,0,.5);
-    --shadow-md:    0 4px 24px rgba(0,0,0,.6);
-    --shadow-lg:    0 12px 40px rgba(0,0,0,.7);
+    --r-sm:         9px;
+    --shadow-sm:    0 2px 10px rgba(0,0,0,.55);
+    --shadow-md:    0 6px 28px rgba(0,0,0,.65);
+    --shadow-lg:    0 16px 48px rgba(0,0,0,.75);
+    --gutter:       clamp(24px, 5vw, 72px);
   }
 
   [data-theme="light"] {
-    --bg:           #f4f5fb;
+    --bg:           #f2f3fa;
     --surface:      #ffffff;
-    --card:         #f8f9fe;
-    --border:       #e2e5f0;
-    --primary:      #5457e8;
+    --card:         #f7f8ff;
+    --border:       #dde1f4;
+    --primary:      #4f52dc;
     --primary-h:    #6366f1;
-    --primary-glow: rgba(84,87,232,.12);
+    --primary-glow: rgba(79,82,220,.14);
+    --primary-dim:  rgba(79,82,220,.06);
     --danger:       #dc3545;
     --success:      #16a34a;
-    --text:         #0f172a;
-    --muted:        #6b7280;
-    --label:        #64748b;
-    --shadow-sm:    0 2px 8px rgba(0,0,0,.06);
-    --shadow-md:    0 4px 24px rgba(0,0,0,.09);
-    --shadow-lg:    0 12px 40px rgba(0,0,0,.12);
+    --text:         #0c0d24;
+    --muted:        #6470a0;
+    --label:        #5a6484;
+    --shadow-sm:    0 2px 10px rgba(0,0,0,.07);
+    --shadow-md:    0 6px 28px rgba(0,0,0,.1);
+    --shadow-lg:    0 16px 48px rgba(0,0,0,.13);
   }
 
   html, body {
     height: 100%;
     background: var(--bg);
     color: var(--text);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     font-size: 15px;
-    line-height: 1.5;
-    transition: background .2s, color .2s;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* ── layout ── */
   #app { min-height: 100vh; display: flex; flex-direction: column; }
-  .view { flex: 1; display: flex; flex-direction: column; animation: view-in .22s ease; }
-  @keyframes view-in {
-    from { opacity: 0; transform: translateY(8px); }
-    to   { opacity: 1; transform: translateY(0); }
-  }
+  .view { flex: 1; display: flex; flex-direction: column; animation: fadein .28s ease; }
+  @keyframes fadein { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
 
-  /* ── header ── */
-  .header {
+  /* ══════════════════════════════════════════
+     LOGO SVG  (reusable via .logo-svg class)
+  ══════════════════════════════════════════ */
+  .logo-mark { display: block; flex-shrink: 0; }
+
+  /* ══════════════════════════════════════════
+     APP HEADER (dashboard / subject views)
+  ══════════════════════════════════════════ */
+  .app-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 14px 28px;
+    padding: 14px var(--gutter);
     border-bottom: 1px solid var(--border);
-    background: color-mix(in srgb, var(--surface) 85%, transparent);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    position: sticky; top: 0; z-index: 100;
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    position: sticky; top: 0; z-index: 200;
   }
-  .logo {
-    display: flex; align-items: center; gap: 10px;
-    font-weight: 800; font-size: 16px; letter-spacing: -.01em;
-  }
-  .logo-icon {
-    width: 32px; height: 32px;
-    background: linear-gradient(135deg, var(--primary), var(--primary-h));
-    border-radius: 9px;
-    display: grid; place-items: center;
-    font-size: 15px; color: #fff;
-    box-shadow: 0 2px 10px var(--primary-glow);
-  }
+  .app-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; letter-spacing: -.02em; cursor: pointer; }
   .header-right { display: flex; gap: 8px; align-items: center; }
   .header-base {
     font-size: 12px; color: var(--muted);
-    padding: 5px 10px; border-radius: 8px;
+    padding: 5px 11px; border-radius: 8px;
     background: var(--card); border: 1px solid var(--border);
+    font-family: monospace; letter-spacing: .01em;
   }
 
-  /* ── forms ── */
-  label {
-    display: block; font-size: 12px; color: var(--label);
-    margin-bottom: 7px; font-weight: 500; letter-spacing: .01em;
+  /* ══════════════════════════════════════════
+     LANDING PAGE
+  ══════════════════════════════════════════ */
+  .landing-nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 300;
+    padding: 0 var(--gutter);
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-bottom: 1px solid rgba(255,255,255,.04);
   }
+  .landing-nav-inner {
+    max-width: 1400px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: space-between;
+    height: 64px;
+  }
+  .nav-logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; letter-spacing: -.02em; }
+
+  /* ── Hero ── */
+  .hero {
+    min-height: 100vh;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    text-align: center;
+    padding: 120px var(--gutter) 80px;
+    position: relative; overflow: hidden;
+
+    /* lecture hall background */
+    background-image:
+      linear-gradient(to bottom, rgba(6,6,14,.88) 0%, rgba(6,6,14,.72) 45%, rgba(6,6,14,.96) 100%),
+      url('https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=1920&q=80');
+    background-size: cover;
+    background-position: center 35%;
+  }
+  /* Gradient blobs over the photo */
+  .hero::before {
+    content: '';
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 55% 60% at 15% 55%, rgba(99,102,241,.14), transparent),
+      radial-gradient(ellipse 40% 45% at 85% 25%, rgba(168,85,247,.1),   transparent),
+      radial-gradient(ellipse 35% 35% at 60% 80%, rgba(236,72,153,.06),  transparent);
+  }
+  .hero-inner { position: relative; max-width: 800px; width: 100%; }
+
+  .hero-badge {
+    display: inline-flex; align-items: center; gap: 10px;
+    border: 1px solid rgba(99,102,241,.35);
+    background: rgba(99,102,241,.08);
+    border-radius: 999px; padding: 6px 18px;
+    font-size: 12px; font-weight: 600; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--primary-h);
+    margin-bottom: 32px;
+  }
+  .hero-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary-h); animation: pulse 2s infinite; }
+
+  .hero-title {
+    font-size: clamp(42px, 7vw, 80px);
+    font-weight: 900; letter-spacing: -.04em; line-height: 1.05;
+    color: var(--text);
+    margin-bottom: 24px;
+  }
+  .hero-title em {
+    font-style: normal;
+    background: linear-gradient(135deg, #a5b4fc 0%, #818cf8 40%, #c084fc 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .hero-sub {
+    font-size: clamp(16px, 2vw, 20px); color: var(--label); line-height: 1.65;
+    max-width: 560px; margin: 0 auto 40px;
+  }
+  .hero-ctas { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-bottom: 56px; }
+
+  .hero-pills {
+    display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+    font-size: 12px; color: var(--muted);
+  }
+  .hero-pill {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 14px; border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,.03);
+  }
+  .hero-pill svg { opacity: .7; }
+
+  /* ── Features section ── */
+  .features {
+    padding: 100px var(--gutter);
+    background: var(--bg);
+    position: relative;
+  }
+  .features::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--border), transparent);
+  }
+  .features-inner { max-width: 1200px; margin: 0 auto; }
+  .features-label {
+    text-align: center; font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .1em; color: var(--primary); margin-bottom: 16px;
+  }
+  .features-title {
+    text-align: center; font-size: clamp(28px, 4vw, 44px); font-weight: 800;
+    letter-spacing: -.03em; margin-bottom: 64px; color: var(--text);
+  }
+  .features-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 24px;
+  }
+  .feature-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 20px; overflow: hidden;
+    transition: transform .2s, box-shadow .2s, border-color .2s;
+  }
+  .feature-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-md);
+    border-color: var(--primary);
+  }
+  .feature-card-img {
+    width: 100%; height: 200px; object-fit: cover;
+    display: block; opacity: .8;
+    transition: opacity .2s;
+  }
+  .feature-card:hover .feature-card-img { opacity: 1; }
+  .feature-card-body { padding: 24px 26px; }
+  .feature-icon {
+    width: 44px; height: 44px; border-radius: 12px; margin-bottom: 16px;
+    background: var(--primary-dim); display: grid; place-items: center;
+    color: var(--primary-h);
+  }
+  .feature-icon svg { width: 22px; height: 22px; }
+  .feature-card-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; letter-spacing: -.01em; }
+  .feature-card-desc { font-size: 14px; color: var(--muted); line-height: 1.65; }
+
+  /* ── How it works ── */
+  .how {
+    padding: 100px var(--gutter);
+    background: linear-gradient(to bottom, var(--bg), var(--surface));
+    position: relative;
+  }
+  .how::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 1px;
+    background: linear-gradient(to right, transparent, var(--border), transparent);
+  }
+  .how-inner { max-width: 1200px; margin: 0 auto; }
+  .how-title {
+    text-align: center; font-size: clamp(28px, 4vw, 44px); font-weight: 800;
+    letter-spacing: -.03em; margin-bottom: 64px;
+  }
+  .how-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0; }
+  .how-step { padding: 32px 28px; text-align: center; position: relative; }
+  .how-step:not(:last-child)::after {
+    content: '→';
+    position: absolute; right: -12px; top: 50%; transform: translateY(-50%);
+    color: var(--border); font-size: 20px;
+  }
+  .how-step-num {
+    width: 48px; height: 48px; border-radius: 50%; margin: 0 auto 20px;
+    background: var(--primary-dim); border: 1px solid var(--primary-glow);
+    display: grid; place-items: center;
+    font-size: 18px; font-weight: 800; color: var(--primary-h);
+  }
+  .how-step-title { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+  .how-step-desc  { font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+  /* ── Landing footer ── */
+  .landing-footer {
+    padding: 40px var(--gutter);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .landing-footer-inner {
+    max-width: 1200px; margin: 0 auto;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 16px;
+  }
+  .footer-left { display: flex; align-items: center; gap: 12px; }
+  .footer-name { font-weight: 700; font-size: 15px; }
+  .footer-sub  { font-size: 13px; color: var(--muted); }
+  .footer-right { font-size: 13px; color: var(--muted); }
+
+  /* ══════════════════════════════════════════
+     LOGIN PAGE
+  ══════════════════════════════════════════ */
+  .login-view {
+    flex: 1; display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 100vh;
+  }
+  @media (max-width: 820px) { .login-view { grid-template-columns: 1fr; } }
+
+  .login-left {
+    display: flex; align-items: center; justify-content: center;
+    padding: 60px var(--gutter);
+    background: var(--bg);
+    position: relative; overflow: hidden;
+  }
+  .login-left::before {
+    content: '';
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 60% 70% at 50% 30%, rgba(99,102,241,.12), transparent),
+      radial-gradient(ellipse 40% 40% at 80% 70%, rgba(168,85,247,.08), transparent);
+    pointer-events: none;
+  }
+  .login-form-wrap { position: relative; width: 100%; max-width: 400px; }
+
+  .login-back {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 13px; color: var(--muted); margin-bottom: 36px;
+    cursor: pointer; background: none; border: none; font-family: inherit; padding: 0;
+  }
+  .login-back:hover { color: var(--text); }
+
+  .login-logo-row { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
+  .login-logo-text h1 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; }
+  .login-logo-text p  { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .login-section-title { font-size: 28px; font-weight: 800; letter-spacing: -.03em; margin-bottom: 6px; }
+  .login-section-sub   { font-size: 14px; color: var(--muted); margin-bottom: 28px; }
+
+  .login-right {
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    background: var(--card);
+    border-left: 1px solid var(--border);
+    padding: 60px 40px;
+    position: relative; overflow: hidden;
+  }
+  @media (max-width: 820px) { .login-right { display: none; } }
+  .login-right::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image: url('https://images.unsplash.com/photo-1524178232363-1fb2b075b655?auto=format&fit=crop&w=900&q=80');
+    background-size: cover; background-position: center;
+    opacity: .08;
+  }
+  .login-right-content { position: relative; text-align: center; max-width: 360px; }
+  .login-right-quote {
+    font-size: 20px; font-weight: 700; letter-spacing: -.02em;
+    line-height: 1.4; margin-bottom: 16px;
+  }
+  .login-right-caption { font-size: 13px; color: var(--muted); }
+
+  /* ══════════════════════════════════════════
+     FORMS & BUTTONS (shared)
+  ══════════════════════════════════════════ */
+  label { display: block; font-size: 12px; color: var(--label); margin-bottom: 7px; font-weight: 600; letter-spacing: .01em; }
   input[type=text], input[type=email], input[type=password], input[type=url] {
-    width: 100%; padding: 12px 14px;
+    width: 100%; padding: 12px 15px;
     background: var(--bg); border: 1px solid var(--border);
     border-radius: 10px; color: var(--text); font-size: 14px;
     font-family: inherit; outline: none;
     transition: border-color .15s, box-shadow .15s;
   }
-  input:focus {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px var(--primary-glow);
-  }
+  input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
   .form-row { margin-bottom: 16px; }
 
-  /* ── buttons ── */
   .btn {
     display: inline-flex; align-items: center; gap: 7px;
-    padding: 10px 18px; border-radius: 9px; border: none;
+    padding: 10px 20px; border-radius: var(--r-sm); border: none;
     cursor: pointer; font-size: 14px; font-weight: 600;
-    font-family: inherit;
-    transition: opacity .15s, transform .1s, box-shadow .15s;
+    font-family: inherit; letter-spacing: -.01em;
+    transition: opacity .15s, transform .12s, box-shadow .15s;
     white-space: nowrap;
   }
   .btn:active { transform: scale(.97); }
-  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; transform: none !important; }
   .btn-primary {
-    background: linear-gradient(135deg, var(--primary), var(--primary-h));
-    color: #fff;
-    box-shadow: 0 2px 12px var(--primary-glow);
+    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-h) 100%);
+    color: #fff; box-shadow: 0 3px 14px var(--primary-glow);
   }
-  .btn-primary:hover:not(:disabled) {
-    box-shadow: 0 4px 20px var(--primary-glow);
-    transform: translateY(-1px);
-  }
-  .btn-ghost {
-    background: transparent; color: var(--label);
-    border: 1px solid var(--border);
-  }
-  .btn-ghost:hover:not(:disabled) {
-    border-color: var(--primary); color: var(--text);
-    background: var(--primary-glow);
-  }
-  .btn-danger {
-    background: rgba(248,113,113,.12); color: var(--danger);
-    border: 1px solid rgba(248,113,113,.25);
-  }
-  .btn-danger:hover:not(:disabled) { background: rgba(248,113,113,.2); }
-  .btn-sm  { padding: 7px 13px; font-size: 13px; border-radius: 8px; }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 5px 22px var(--primary-glow); transform: translateY(-1px); }
+  .btn-ghost  { background: transparent; color: var(--label); border: 1px solid var(--border); }
+  .btn-ghost:hover:not(:disabled) { border-color: var(--primary); color: var(--text); background: var(--primary-dim); }
+  .btn-danger { background: rgba(248,113,113,.1); color: var(--danger); border: 1px solid rgba(248,113,113,.22); }
+  .btn-danger:hover:not(:disabled) { background: rgba(248,113,113,.18); }
+  .btn-lg  { padding: 13px 28px; font-size: 15px; border-radius: 11px; }
+  .btn-sm  { padding: 7px 14px; font-size: 13px; border-radius: 8px; }
   .btn-full { width: 100%; justify-content: center; }
 
-  /* ── login ── */
-  .login-wrap {
-    flex: 1; display: flex; align-items: center; justify-content: center;
-    padding: 32px 24px;
-    background:
-      radial-gradient(ellipse 80% 50% at 50% -10%, var(--primary-glow), transparent),
-      radial-gradient(circle, var(--border) 1px, transparent 1px) 0 0 / 28px 28px;
-  }
-  .login-box {
-    width: 100%; max-width: 420px;
-    background: color-mix(in srgb, var(--surface) 88%, transparent);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 40px 36px;
-    box-shadow: var(--shadow-lg);
-  }
-  .login-logo {
-    display: flex; align-items: center; gap: 12px;
-    margin-bottom: 28px;
-  }
-  .login-logo-icon {
-    width: 44px; height: 44px;
-    background: linear-gradient(135deg, var(--primary), #a855f7);
-    border-radius: 13px;
-    display: grid; place-items: center; font-size: 22px; color: #fff;
-    box-shadow: 0 4px 16px var(--primary-glow);
-    flex-shrink: 0;
-  }
-  .login-logo-text h1 { font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
-  .login-logo-text p  { font-size: 12px; color: var(--muted); margin-top: 1px; }
-  .login-section-title {
-    font-size: 14px; font-weight: 600; color: var(--text);
-    margin-bottom: 4px;
-  }
-  .login-section-sub {
-    font-size: 13px; color: var(--muted); margin-bottom: 22px;
-  }
-  .login-footer {
-    margin-top: 20px; text-align: center;
-    font-size: 11px; color: var(--muted);
-  }
-
-  /* ── error/info banners ── */
-  .banner {
-    padding: 11px 14px; border-radius: 9px; font-size: 13px;
-    margin-bottom: 16px; display: none;
-  }
+  /* error/info banners */
+  .banner { padding: 11px 14px; border-radius: var(--r-sm); font-size: 13px; margin-bottom: 16px; display: none; }
   .banner.show { display: block; }
-  .banner-error   { background: rgba(248,113,113,.1); color: var(--danger); border: 1px solid rgba(248,113,113,.25); }
-  .banner-success { background: rgba(52,211,153,.1);  color: var(--success); border: 1px solid rgba(52,211,153,.25); }
+  .banner-error   { background: rgba(248,113,113,.09); color: var(--danger); border: 1px solid rgba(248,113,113,.22); }
+  .banner-success { background: rgba(52,211,153,.09);  color: var(--success); border: 1px solid rgba(52,211,153,.22); }
 
-  /* ── main content ── */
-  .content { flex: 1; padding: 32px 28px; max-width: 960px; margin: 0 auto; width: 100%; }
+  /* ══════════════════════════════════════════
+     DASHBOARD CONTENT  (full width)
+  ══════════════════════════════════════════ */
+  .content { flex: 1; padding: 40px var(--gutter); width: 100%; }
 
   /* ── stats bar ── */
   .stats-bar {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 13px; color: var(--muted); margin-bottom: 28px;
-    font-weight: 500;
+    display: flex; align-items: center; gap: 8px; margin-bottom: 32px;
+    font-size: 13px; color: var(--muted); font-weight: 500;
   }
-  .stats-bar .dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border); }
-  .stats-val { color: var(--text); font-weight: 600; }
+  .stats-val { color: var(--text); font-weight: 700; }
+  .stats-sep { color: var(--border); }
 
   /* ── url paste bar ── */
   .paste-bar {
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--surface); border: 1px solid var(--border);
     border-top: 2px solid var(--primary);
-    border-radius: var(--radius);
-    padding: 22px 24px;
-    margin-bottom: 28px;
+    border-radius: var(--radius); padding: 24px 28px; margin-bottom: 32px;
     box-shadow: var(--shadow-sm);
   }
-  .paste-bar-inner { display: flex; gap: 10px; align-items: flex-end; }
-  .paste-bar-inner .form-row { flex: 1; margin: 0; }
-  .paste-bar-title {
-    font-size: 11px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: .08em; color: var(--primary); margin-bottom: 12px;
+  .paste-bar-label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .1em; color: var(--primary); margin-bottom: 14px;
   }
+  .paste-bar-row { display: flex; gap: 10px; align-items: flex-end; }
+  .paste-bar-row .form-row { flex: 1; margin: 0; }
 
-  /* ── search bar ── */
-  .search-wrap { margin-bottom: 16px; position: relative; }
-  .search-wrap .search-icon {
-    position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-    color: var(--muted); font-size: 14px; pointer-events: none;
-  }
-  .search-wrap input { padding-left: 36px; }
+  /* ── search ── */
+  .search-wrap { margin-bottom: 18px; position: relative; }
+  .search-wrap input { padding-left: 40px; }
+  .search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 15px; pointer-events: none; }
 
-  /* ── sections ── */
-  .section-head {
-    display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 16px;
-  }
-  .section-title {
-    font-size: 12px; font-weight: 700; text-transform: uppercase;
-    letter-spacing: .09em; color: var(--muted);
-  }
-  .section-count {
-    font-size: 12px; color: var(--muted); background: var(--card);
-    border: 1px solid var(--border); border-radius: 20px;
-    padding: 2px 9px; font-weight: 600;
-  }
+  /* ── section heads ── */
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+  .section-count { font-size: 12px; color: var(--muted); background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 2px 10px; font-weight: 600; }
 
   /* ── subject grid ── */
   .subject-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 14px; margin-bottom: 40px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px; margin-bottom: 40px;
   }
   .subject-card {
     background: var(--card); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 18px 20px;
-    cursor: pointer;
-    transition: border-color .15s, transform .18s, box-shadow .18s;
-    position: relative; overflow: hidden;
+    border-radius: var(--radius); overflow: hidden; cursor: pointer;
+    transition: transform .2s, box-shadow .2s, border-color .2s;
+    position: relative;
   }
-  .subject-card::before {
-    content: ''; position: absolute; left: 0; top: 0; bottom: 0;
-    width: 3px; border-radius: 14px 0 0 14px;
-    background: var(--card-accent, var(--primary));
+  .subject-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); border-color: var(--primary); }
+  .subject-card-top {
+    height: 88px; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
   }
-  .subject-card:hover {
-    border-color: var(--primary);
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-md), 0 0 0 1px var(--primary-glow);
+  .subject-card-top-img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; opacity: .25; transition: opacity .2s;
   }
-  .subject-header { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
-  .subject-avatar {
-    width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0;
-    display: grid; place-items: center; font-size: 13px; font-weight: 700;
-    color: #fff; background: var(--card-accent, var(--primary));
-    opacity: .9;
+  .subject-card:hover .subject-card-top-img { opacity: .35; }
+  .subject-card-top-overlay {
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, var(--card-accent, var(--primary)), color-mix(in srgb, var(--card-accent, var(--primary)) 60%, #a855f7));
+    opacity: .7;
   }
-  .subject-info-block { flex: 1; min-width: 0; }
-  .subject-name { font-weight: 700; font-size: 14px; line-height: 1.35; margin-bottom: 3px; }
-  .subject-prof {
-    font-size: 12px; color: var(--muted);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  .subject-initials {
+    position: relative; z-index: 1;
+    font-size: 28px; font-weight: 900; color: rgba(255,255,255,.85);
+    letter-spacing: -.04em; text-shadow: 0 2px 10px rgba(0,0,0,.3);
   }
-  .subject-badge {
-    display: inline-block; font-size: 11px; font-weight: 600;
-    padding: 3px 8px; background: var(--primary-glow);
-    color: var(--primary); border-radius: 20px;
-  }
+  .subject-card-body { padding: 16px 18px 18px; }
+  .subject-name  { font-weight: 700; font-size: 14px; line-height: 1.35; margin-bottom: 4px; }
+  .subject-prof  { font-size: 12px; color: var(--muted); margin-bottom: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .subject-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 3px 9px; background: var(--primary-dim); color: var(--primary-h); border-radius: 20px; }
+
+  /* skeleton cards */
+  .skeleton { background: linear-gradient(90deg, var(--card) 0%, var(--border) 50%, var(--card) 100%); background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 8px; }
+  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
 
   /* ── lecture list ── */
-  .back-bar {
-    display: flex; align-items: center; gap: 14px;
-    margin-bottom: 28px; flex-wrap: wrap;
-  }
-  .breadcrumb {
-    display: flex; align-items: center; gap: 8px;
-    font-size: 14px; color: var(--muted);
-  }
-  .breadcrumb a { color: var(--muted); cursor: pointer; }
+  .back-bar { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; flex-wrap: wrap; }
+  .breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .breadcrumb a { cursor: pointer; color: var(--muted); }
   .breadcrumb a:hover { color: var(--text); }
-  .breadcrumb .sep { opacity: .4; }
+  .breadcrumb .sep { opacity: .35; }
   .breadcrumb .current { color: var(--text); font-weight: 600; }
-  .back-bar-actions { margin-left: auto; display: flex; gap: 8px; }
+  .back-bar-actions { margin-left: auto; }
 
-  .subject-meta-block { margin-bottom: 4px; }
-  .subject-meta-block h2 { font-size: 20px; font-weight: 800; letter-spacing: -.02em; }
-  .subject-meta-block p  { font-size: 13px; color: var(--muted); }
+  .subject-hero {
+    border-radius: var(--radius); overflow: hidden; margin-bottom: 28px;
+    position: relative; height: 140px;
+    display: flex; align-items: flex-end;
+  }
+  .subject-hero-img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35;
+  }
+  .subject-hero-overlay {
+    position: absolute; inset: 0;
+    background: linear-gradient(to right,
+      color-mix(in srgb, var(--hero-accent, var(--primary)) 70%, transparent),
+      color-mix(in srgb, var(--hero-accent, var(--primary)) 20%, transparent));
+  }
+  .subject-hero-text { position: relative; padding: 20px 24px; }
+  .subject-hero-text h2 { font-size: 22px; font-weight: 800; letter-spacing: -.03em; color: #fff; }
+  .subject-hero-text p  { font-size: 13px; color: rgba(255,255,255,.65); margin-top: 2px; }
 
   .lecture-list { display: flex; flex-direction: column; gap: 10px; }
   .lecture-card {
     background: var(--card); border: 1px solid var(--border);
-    border-left: 2px solid var(--primary);
+    border-left: 3px solid var(--primary);
     border-radius: var(--radius); padding: 16px 20px;
     display: flex; align-items: center; gap: 16px;
-    transition: border-color .15s, box-shadow .15s;
+    transition: box-shadow .15s, border-color .15s;
   }
   .lecture-card:hover { box-shadow: var(--shadow-sm); }
   .lecture-num {
     flex-shrink: 0; width: 42px; height: 42px; border-radius: 9px;
-    background: var(--primary-glow); color: var(--primary);
-    display: grid; place-items: center; font-weight: 700; font-size: 14px;
+    background: var(--primary-dim); color: var(--primary-h);
+    display: grid; place-items: center; font-weight: 800; font-size: 14px;
   }
   .lecture-meta { flex: 1; min-width: 0; }
   .lecture-topic { font-weight: 600; font-size: 15px; margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lecture-details { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .lecture-details { display: flex; gap: 16px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
   .lecture-details span { display: flex; align-items: center; gap: 4px; }
 
-  /* ── progress bar ── */
+  /* progress */
   .progress-wrap { flex-shrink: 0; min-width: 140px; }
-  .progress-bar-outer {
-    height: 5px; background: var(--border); border-radius: 99px;
-    overflow: hidden; margin-bottom: 5px;
-  }
-  .progress-bar-inner {
-    height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary-h));
-    border-radius: 99px; transition: width .25s ease; width: 0%;
-  }
+  .progress-bar-outer { height: 5px; background: var(--border); border-radius: 99px; overflow: hidden; margin-bottom: 5px; }
+  .progress-bar-inner { height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary-h)); border-radius: 99px; transition: width .25s; width: 0%; }
   .progress-label { font-size: 11px; color: var(--muted); text-align: right; }
 
-  /* ── single video card ── */
-  .video-result-card {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 26px 28px; margin-bottom: 28px;
-    box-shadow: var(--shadow-sm);
-  }
-  .vrc-subject {
-    font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
-    color: var(--primary); font-weight: 700; margin-bottom: 8px;
-  }
-  .vrc-topic { font-size: 22px; font-weight: 800; margin-bottom: 14px; letter-spacing: -.02em; }
-  .vrc-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
-  .pill {
-    display: flex; align-items: center; gap: 5px;
-    padding: 5px 12px; background: var(--surface);
-    border: 1px solid var(--border); border-radius: 20px;
-    font-size: 12px; color: var(--label);
-  }
+  /* single video card */
+  .video-result-card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px 30px; margin-bottom: 28px; box-shadow: var(--shadow-sm); }
+  .vrc-subject { font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--primary-h); font-weight: 700; margin-bottom: 8px; }
+  .vrc-topic { font-size: 24px; font-weight: 800; margin-bottom: 16px; letter-spacing: -.03em; }
+  .vrc-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+  .pill { display: flex; align-items: center; gap: 5px; padding: 6px 13px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; font-size: 12px; color: var(--label); }
   .vrc-actions { display: flex; gap: 10px; align-items: center; }
 
   /* ── download queue ── */
-  .queue-panel {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--radius); margin-bottom: 28px; overflow: hidden;
-  }
-  .queue-head {
-    display: flex; align-items: center; justify-content: space-between;
-    gap: 12px; padding: 14px 18px; cursor: pointer;
-    user-select: none;
-  }
-  .queue-head:hover { background: color-mix(in srgb, var(--card) 50%, transparent); }
-  .queue-head-left  { display: flex; align-items: center; gap: 10px; }
+  .queue-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 32px; overflow: hidden; }
+  .queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; cursor: pointer; user-select: none; }
+  .queue-head:hover { background: color-mix(in srgb, var(--card) 40%, transparent); }
+  .queue-head-left { display: flex; align-items: center; gap: 10px; }
   .queue-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--label); }
-  .queue-status-row { display: flex; align-items: center; gap: 8px; }
   .queue-count { font-size: 12px; color: var(--muted); }
-  .pulse-dot {
-    width: 7px; height: 7px; border-radius: 50%; background: var(--success);
-    box-shadow: 0 0 0 2px rgba(52,211,153,.3);
-    animation: pulse 1.6s ease-in-out infinite;
-  }
-  @keyframes pulse {
-    0%, 100% { box-shadow: 0 0 0 2px rgba(52,211,153,.3); }
-    50%       { box-shadow: 0 0 0 5px rgba(52,211,153,.0); }
-  }
-  .queue-chevron { font-size: 11px; color: var(--muted); transition: transform .2s; }
+  .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 2px rgba(52,211,153,.3); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{box-shadow:0 0 0 2px rgba(52,211,153,.3)} 50%{box-shadow:0 0 0 5px rgba(52,211,153,.0)} }
+  .queue-chevron { font-size: 10px; color: var(--muted); transition: transform .2s; }
   .queue-chevron.open { transform: rotate(180deg); }
-  .queue-body { padding: 0 18px 14px; }
+  .queue-body { padding: 0 20px 16px; }
   .queue-list { display: flex; flex-direction: column; gap: 8px; }
-  .queue-empty { color: var(--muted); font-size: 13px; padding: 6px 0 2px; }
-  .queue-item {
-    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 13px 15px; display: grid;
-    grid-template-columns: minmax(0, 1fr) 180px auto;
-    gap: 14px; align-items: center;
-  }
+  .queue-empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
+  .queue-item { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: grid; grid-template-columns: minmax(0,1fr) 180px auto; gap: 14px; align-items: center; }
   .queue-main { min-width: 0; }
   .queue-name { font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .queue-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 5px; font-size: 12px; color: var(--muted); }
   .queue-progress { min-width: 0; }
   .queue-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 
-  .status {
-    display: inline-flex; align-items: center; border-radius: 999px;
-    padding: 2px 9px; font-size: 11px; font-weight: 700;
-    text-transform: uppercase; letter-spacing: .04em;
-  }
-  .status-queued      { background: rgba(148,163,184,.12); color: var(--label); }
-  .status-downloading { background: rgba(99,102,241,.16); color: var(--primary-h); }
+  .status { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 9px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .status-queued      { background: rgba(148,163,184,.1); color: var(--label); }
+  .status-downloading { background: rgba(99,102,241,.14); color: var(--primary-h); }
   .status-saved       { background: rgba(52,211,153,.12); color: var(--success); }
   .status-failed, .status-canceled { background: rgba(248,113,113,.12); color: var(--danger); }
-
   .quality-picker { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 
-  /* ── empty/loading ── */
-  .skeleton {
-    background: linear-gradient(90deg, var(--card) 0%, var(--border) 50%, var(--card) 100%);
-    background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 8px;
-  }
-  @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
-
-  .empty-state { text-align: center; padding: 56px 24px; color: var(--muted); }
-  .empty-state .icon { font-size: 44px; margin-bottom: 14px; }
+  /* empty states */
+  .empty-state { text-align: center; padding: 64px 24px; color: var(--muted); }
+  .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
   .empty-state p { font-size: 14px; }
 
-  /* ── spinner ── */
-  .spinner {
-    width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.15);
-    border-top-color: #fff; border-radius: 50%;
-    animation: spin .6s linear infinite; display: inline-block; flex-shrink: 0;
-  }
+  /* spinner */
+  .spinner { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,.15); border-top-color: #fff; border-radius: 50%; animation: spin .6s linear infinite; display: inline-block; flex-shrink: 0; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* ── toast notifications ── */
-  #toast-container {
-    position: fixed; bottom: 24px; right: 24px;
-    display: flex; flex-direction: column-reverse; gap: 10px;
-    z-index: 9999; max-width: 360px; width: calc(100% - 48px);
-    pointer-events: none;
-  }
-  .toast {
-    background: var(--card); border: 1px solid var(--border);
-    border-radius: var(--radius); padding: 14px 16px;
-    box-shadow: var(--shadow-lg);
-    display: flex; gap: 12px; align-items: flex-start;
-    animation: toast-in .25s ease;
-    pointer-events: all;
-  }
+  #toast-container { position: fixed; bottom: 24px; right: 24px; display: flex; flex-direction: column-reverse; gap: 10px; z-index: 9999; max-width: 360px; width: calc(100% - 48px); pointer-events: none; }
+  .toast { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow-lg); display: flex; gap: 12px; align-items: flex-start; animation: toast-in .25s ease; pointer-events: all; }
   .toast-success { border-left: 3px solid var(--success); }
   .toast-error   { border-left: 3px solid var(--danger); }
-  @keyframes toast-in  { from { opacity:0; transform:translateX(20px); } to { opacity:1; transform:translateX(0); } }
-  @keyframes toast-out { to   { opacity:0; transform:translateX(20px); } }
-  .toast-icon  { font-size: 16px; flex-shrink: 0; margin-top: 1px; font-weight: 700; }
+  @keyframes toast-in  { from{opacity:0;transform:translateX(20px)} to{opacity:1;transform:translateX(0)} }
+  @keyframes toast-out { to  {opacity:0;transform:translateX(20px)} }
+  .toast-icon  { font-size: 15px; flex-shrink: 0; margin-top: 1px; font-weight: 800; }
   .toast-body  { flex: 1; min-width: 0; }
-  .toast-title { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+  .toast-title { font-size: 13px; font-weight: 700; margin-bottom: 2px; }
   .toast-msg   { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .toast-close {
-    background: none; border: none; cursor: pointer;
-    color: var(--muted); font-size: 18px; padding: 0; line-height: 1;
-    flex-shrink: 0; font-family: inherit;
-  }
+  .toast-close { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 18px; padding: 0; line-height: 1; flex-shrink: 0; font-family: inherit; }
   .toast-close:hover { color: var(--text); }
-  #toast-clear-all {
-    font-size: 12px; color: var(--muted); cursor: pointer; text-align: right;
-    padding: 2px 4px; background: none; border: none; font-family: inherit;
-    pointer-events: all; align-self: flex-end;
-  }
+  #toast-clear-all { font-size: 12px; color: var(--muted); cursor: pointer; text-align: right; padding: 2px 4px; background: none; border: none; font-family: inherit; pointer-events: all; align-self: flex-end; }
   #toast-clear-all:hover { color: var(--text); text-decoration: underline; }
 
-  /* ── utility ── */
+  /* tags & utility */
   .hidden { display: none !important; }
-  .mt8 { margin-top: 8px; }
   .tag { font-size: 11px; padding: 2px 8px; border-radius: 5px; font-weight: 600; }
-  .tag-blue  { background: var(--primary-glow); color: var(--primary); }
-  .tag-green { background: rgba(52,211,153,.12); color: var(--success); }
+  .tag-blue  { background: var(--primary-dim); color: var(--primary-h); }
+  .tag-green { background: rgba(52,211,153,.1); color: var(--success); }
 
   /* ── responsive ── */
   @media (max-width: 720px) {
     .queue-item { grid-template-columns: 1fr; }
     .queue-actions { justify-content: flex-start; }
-    .paste-bar-inner { flex-direction: column; align-items: stretch; }
-    .content { padding: 20px 16px; }
-    .header { padding: 12px 16px; }
-    .back-bar { flex-wrap: wrap; }
-    .back-bar-actions { margin-left: 0; }
+    .paste-bar-row { flex-direction: column; align-items: stretch; }
+    .how-step:not(:last-child)::after { display: none; }
+    .how-steps { gap: 8px; }
+  }
+  @media (max-width: 500px) {
+    .hero-ctas { flex-direction: column; align-items: center; }
   }
 
-  /* ── scrollbar ── */
+  /* scrollbar */
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
@@ -502,11 +602,31 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
-// ── theme init (runs before any render) ──
-(function() {
-  const t = localStorage.getItem('theme') || 'dark';
-  document.documentElement.setAttribute('data-theme', t);
-})();
+// ── theme init ──
+(function(){ const t=localStorage.getItem('theme')||'dark'; document.documentElement.setAttribute('data-theme',t); })();
+
+// ─────────────────────────────────────────────
+//  Logo SVG (shared)
+// ─────────────────────────────────────────────
+function logoSVG(size = 36) {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" class="logo-mark">
+    <rect width="40" height="40" rx="10" fill="url(#lg${size})"/>
+    <rect x="7" y="13" width="4" height="3" rx="1" fill="rgba(255,255,255,0.22)"/>
+    <rect x="7" y="19" width="4" height="3" rx="1" fill="rgba(255,255,255,0.22)"/>
+    <rect x="7" y="25" width="4" height="3" rx="1" fill="rgba(255,255,255,0.22)"/>
+    <rect x="29" y="13" width="4" height="3" rx="1" fill="rgba(255,255,255,0.22)"/>
+    <rect x="29" y="19" width="4" height="3" rx="1" fill="rgba(255,255,255,0.22)"/>
+    <rect x="29" y="25" width="4" height="3" rx="1" fill="rgba(255,255,255,0.22)"/>
+    <rect x="12" y="11" width="16" height="18" rx="2" fill="rgba(255,255,255,0.1)" stroke="rgba(255,255,255,0.28)" stroke-width="0.75"/>
+    <path d="M20 15 L20 22" stroke="white" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M16.5 20.5 L20 24.5 L23.5 20.5" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <defs>
+      <linearGradient id="lg${size}" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#6366f1"/><stop offset="1" stop-color="#a855f7"/>
+      </linearGradient>
+    </defs>
+  </svg>`;
+}
 
 // ─────────────────────────────────────────────
 //  State
@@ -514,8 +634,8 @@
 const S = {
   token:    sessionStorage.getItem('imp_token') || null,
   baseUrl:  sessionStorage.getItem('imp_base')  || 'https://a.impartus.com',
-  subjects: null,   // cached after first fetch
-  view: 'login',    // login | dashboard | subject | video
+  subjects: null,
+  view: 'landing',
   currentSubject: null,
   currentLectures: null,
   singleLecture: null,
@@ -558,12 +678,8 @@ async function login(base, username, password) {
 
 async function fetchSubjects() {
   if (S.subjects) return S.subjects;
-  // Try common endpoints
   let data;
-  try { data = await api('/api/subjects/hot'); } catch (_) {
-    data = await api('/api/subjects');
-  }
-  // Normalise: API may return array directly or { data: [...] }
+  try { data = await api('/api/subjects/hot'); } catch (_) { data = await api('/api/subjects'); }
   S.subjects = Array.isArray(data) ? data : (data.data || data.subjects || []);
   return S.subjects;
 }
@@ -573,15 +689,12 @@ async function fetchLectures(subjectId, sessionId) {
   return Array.isArray(data) ? data : (data.data || data.lectures || []);
 }
 
-// Try to find a single lecture by ttid or videoId (search all subjects)
 async function findLecture(id) {
   const subjects = await fetchSubjects();
   for (const sub of subjects) {
     let lectures;
     try { lectures = await fetchLectures(sub.subjectId, sub.sessionId); } catch { continue; }
-    const found = lectures.find(l =>
-      String(l.ttid) === String(id) || String(l.videoId) === String(id)
-    );
+    const found = lectures.find(l => String(l.ttid) === String(id) || String(l.videoId) === String(id));
     if (found) return { lecture: found, subject: sub };
   }
   return null;
@@ -590,64 +703,35 @@ async function findLecture(id) {
 // ─────────────────────────────────────────────
 //  HLS Downloader
 // ─────────────────────────────────────────────
-function m3u8StreamUrl(ttid) {
-  return `${S.baseUrl}/api/fetchvideo?ttid=${ttid}&token=${S.token}&type=index.m3u8`;
-}
-
-function proxyUrl(url) {
-  return `/proxy?url=${encodeURIComponent(url)}`;
-}
-
+function m3u8StreamUrl(ttid) { return `${S.baseUrl}/api/fetchvideo?ttid=${ttid}&token=${S.token}&type=index.m3u8`; }
+function proxyUrl(url) { return `/proxy?url=${encodeURIComponent(url)}`; }
 function authFetch(url, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (S.token && !headers['Authorization']) headers['Authorization'] = `Bearer ${S.token}`;
   return fetch(proxyUrl(url), { ...opts, headers });
 }
 
-// Parse both master and media playlists.
-// Returns { isMaster, streams:[{bw,url,label}], segments:[{url,keyUri,seq}], startSeq }
 function parseM3U8(text, base) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const result = { isMaster: false, streams: [], segments: [], startSeq: 0 };
-  let currentKeyUri = null;
-  let seq = 0;
-
+  let currentKeyUri = null, seq = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
-      seq = result.startSeq = parseInt(line.split(':')[1], 10);
-    } else if (line.startsWith('#EXT-X-KEY:')) {
-      const m = line.match(/URI="([^"]+)"/);
-      currentKeyUri = m ? m[1] : null;
-    } else if (line.startsWith('#EXT-X-STREAM-INF')) {
+    if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) { seq = result.startSeq = parseInt(line.split(':')[1], 10); }
+    else if (line.startsWith('#EXT-X-KEY:')) { const m = line.match(/URI="([^"]+)"/); currentKeyUri = m ? m[1] : null; }
+    else if (line.startsWith('#EXT-X-STREAM-INF')) {
       result.isMaster = true;
-      const bw = parseInt((line.match(/BANDWIDTH=(\d+)/) || [0, 0])[1], 10);
-      const next = lines[i + 1];
-      if (next && !next.startsWith('#')) {
-        const url = resolve(next, base);
-        result.streams.push({ bw, url, label: qualityLabel(url, bw) });
-        i++;
-      }
-    } else if (!line.startsWith('#')) {
-      result.segments.push({ url: resolve(line, base), keyUri: currentKeyUri, seq: seq++ });
-    }
+      const bw = parseInt((line.match(/BANDWIDTH=(\d+)/) || [0,0])[1], 10);
+      const next = lines[i+1];
+      if (next && !next.startsWith('#')) { result.streams.push({ bw, url: resolve(next, base), label: qualityLabel(next, bw) }); i++; }
+    } else if (!line.startsWith('#')) { result.segments.push({ url: resolve(line, base), keyUri: currentKeyUri, seq: seq++ }); }
   }
   result.streams.sort((a, b) => b.bw - a.bw);
   return result;
 }
 
-function resolve(rel, base) {
-  if (/^https?:\/\//.test(rel)) return rel;
-  return new URL(rel, base).href;
-}
-
-function qualityLabel(url, bw) {
-  const m = url.match(/(\d{3,4})x(\d{3,4})/);
-  if (m) return `${m[2]}p`;
-  if (bw >= 800000) return '720p';
-  if (bw >= 250000) return '480p';
-  return 'Default';
-}
+function resolve(rel, base) { if (/^https?:\/\//.test(rel)) return rel; return new URL(rel, base).href; }
+function qualityLabel(url, bw) { const m = url.match(/(\d{3,4})x(\d{3,4})/); if (m) return `${m[2]}p`; if (bw >= 800000) return '720p'; if (bw >= 250000) return '480p'; return 'Default'; }
 
 function buildFilename(lecture, subject, quality = '720p') {
   const num   = String(lecture.seqNo || '?').padStart(2, '0');
@@ -659,7 +743,7 @@ function buildFilename(lecture, subject, quality = '720p') {
 }
 
 async function fetchQualities(ttid) {
-  const masterUrl  = m3u8StreamUrl(ttid);
+  const masterUrl = m3u8StreamUrl(ttid);
   const masterResp = await authFetch(masterUrl);
   if (!masterResp.ok) throw new Error(`Stream unavailable — HTTP ${masterResp.status}. This lecture may not have been recorded yet.`);
   const masterText = await masterResp.text();
@@ -668,19 +752,13 @@ async function fetchQualities(ttid) {
   return [{ bw: 0, url: masterUrl, label: 'Default' }];
 }
 
-// ── AES-128 decryption ──
-// Impartus encrypts every TS segment; we must decrypt before writing.
 const _keyCache = {};
 async function fetchCryptoKey(keyUri) {
   if (_keyCache[keyUri]) return _keyCache[keyUri];
   const resp = await authFetch(keyUri);
   if (!resp.ok) throw new Error(`Key fetch failed — HTTP ${resp.status}`);
   const raw = new Uint8Array(await resp.arrayBuffer());
-  // Impartus returns an 18-byte payload where the usable AES key is the
-  // last 16 bytes in reverse order.
-  const keyBytes = raw.length === 16
-    ? raw
-    : Uint8Array.from(raw.slice(raw.length - 16)).reverse();
+  const keyBytes = raw.length === 16 ? raw : Uint8Array.from(raw.slice(raw.length - 16)).reverse();
   _keyCache[keyUri] = keyBytes;
   return keyBytes;
 }
@@ -688,85 +766,50 @@ async function fetchCryptoKey(keyUri) {
 function wordArrayToUint8Array(wordArray) {
   const { words, sigBytes } = wordArray;
   const out = new Uint8Array(sigBytes);
-  for (let i = 0; i < sigBytes; i++) {
-    out[i] = (words[i >>> 2] >>> (24 - (i % 4) * 8)) & 0xff;
-  }
+  for (let i = 0; i < sigBytes; i++) out[i] = (words[i >>> 2] >>> (24 - (i % 4) * 8)) & 0xff;
   return out;
 }
 
 function decryptSegment(encryptedBuf, keyBytes, sequenceNumber) {
-  // The segment encryption is AES-CBC with no padding.
   const iv = new Uint8Array(16);
   new DataView(iv.buffer).setUint32(12, sequenceNumber, false);
   const decrypted = CryptoJS.AES.decrypt(
     { ciphertext: CryptoJS.lib.WordArray.create(new Uint8Array(encryptedBuf)) },
     CryptoJS.lib.WordArray.create(keyBytes),
-    {
-      iv: CryptoJS.lib.WordArray.create(iv),
-      mode: CryptoJS.mode.CBC,
-      padding: CryptoJS.pad.NoPadding,
-    }
+    { iv: CryptoJS.lib.WordArray.create(iv), mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.NoPadding }
   );
   return wordArrayToUint8Array(decrypted).buffer;
 }
 
-function sleep(ms) {
-  return new Promise(res => setTimeout(res, ms));
-}
-
-function retryDelay(attempt) {
-  return Math.min(8000, 450 * (2 ** (attempt - 1))) + Math.floor(Math.random() * 350);
-}
-
+function sleep(ms) { return new Promise(res => setTimeout(res, ms)); }
+function retryDelay(attempt) { return Math.min(8000, 450 * (2 ** (attempt - 1))) + Math.floor(Math.random() * 350); }
 function isRetryableDownloadError(err) {
   const msg = String(err?.message || err || '').toLowerCase();
-  return msg.includes('516') ||
-    msg.includes('523') ||
-    msg.includes('http/2') ||
-    msg.includes('internal_error') ||
-    msg.includes('content-length') ||
-    msg.includes('exceeds response body') ||
-    msg.includes('network') ||
-    msg.includes('terminated') ||
-    msg.includes('body') ||
-    msg.includes('aborted');
+  return ['516','523','http/2','internal_error','content-length','exceeds response body','network','terminated','body','aborted'].some(k => msg.includes(k));
 }
 
 async function readResponseBuffer(resp, expectedLabel) {
   try {
     const buf = await resp.arrayBuffer();
     const lenHeader = resp.headers.get('Content-Length');
-    if (lenHeader && Number(lenHeader) > 0 && buf.byteLength !== Number(lenHeader)) {
+    if (lenHeader && Number(lenHeader) > 0 && buf.byteLength !== Number(lenHeader))
       throw new Error(`${expectedLabel} incomplete body: ${buf.byteLength}/${lenHeader} bytes`);
-    }
     return buf;
-  } catch (e) {
-    throw new Error(`${expectedLabel} body read failed: ${e.message}`);
-  }
+  } catch (e) { throw new Error(`${expectedLabel} body read failed: ${e.message}`); }
 }
 
 function updateJob(job, patch = {}) {
   const prevStatus = job.status;
   Object.assign(job, patch);
-  // fire toast on terminal status changes
   if (patch.status && patch.status !== prevStatus) {
-    if (patch.status === 'saved') {
-      showToast('success', 'Download complete', job.filename);
-    } else if (patch.status === 'failed') {
-      showToast('error', 'Download failed', job.filename || job.error || 'Unknown error');
-    }
+    if (patch.status === 'saved')  showToast('success', 'Download complete', job.filename);
+    if (patch.status === 'failed') showToast('error', 'Download failed', job.filename || job.error || 'Unknown error');
   }
   renderDownloadQueue();
 }
 
-function jobPercent(job) {
-  if (!job.totalSegments) return 0;
-  return Math.round((job.doneSegments / job.totalSegments) * 100);
-}
-
-function getJob(jobId) {
-  return S.queue.find(job => job.id === jobId);
-}
+function jobPercent(job) { return job.totalSegments ? Math.round((job.doneSegments / job.totalSegments) * 100) : 0; }
+function getJob(jobId) { return S.queue.find(j => j.id === jobId); }
 
 async function fetchSegmentWithRetry(job, seg, idx) {
   for (let attempt = 1; attempt <= 8; attempt++) {
@@ -794,13 +837,9 @@ async function downloadQueuedJob(job) {
   const parsed = parseM3U8(await mediaResp.text(), job.mediaUrl);
   const segments = parsed.segments;
   if (!segments.length) throw new Error('Playlist returned no segments. The recording may still be processing.');
-
   updateJob(job, { totalSegments: segments.length, doneSegments: 0, retryNote: '' });
-
-  // Pre-fetch all unique encryption keys up front.
   const keyUris = [...new Set(segments.map(s => s.keyUri).filter(Boolean))];
   for (const uri of keyUris) await fetchCryptoKey(uri);
-
   const results = new Array(segments.length);
   for (let base = 0; base < segments.length;) {
     const workerCount = job.recentFailures >= 3 ? 2 : 4;
@@ -810,19 +849,14 @@ async function downloadQueuedJob(job) {
       results[idx] = await fetchSegmentWithRetry(job, seg, idx);
       updateJob(job, { doneSegments: job.doneSegments + 1 });
     }));
-    if (job.recentFailures >= 3 && workerCount === 2 && batch.every((_, offset) => results[base + offset])) {
-      job.recentFailures = 0;
-    }
+    if (job.recentFailures >= 3 && workerCount === 2 && batch.every((_, offset) => results[base + offset])) job.recentFailures = 0;
     base += batch.length;
   }
-
   for (const buf of results) {
     if (job.abortController.signal.aborted) throw new DOMException('Download canceled', 'AbortError');
     if (job.writer) await job.writer.write(buf);
   }
-
   if (!job.writer) {
-    // Blob fallback (Firefox / Safari) — collect all then trigger download.
     const blob = new Blob(results, { type: 'video/mp2t' });
     const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: job.filename });
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
@@ -833,22 +867,14 @@ async function downloadQueuedJob(job) {
 async function showQualityPicker(ttid, lecture, subject, wrapEl) {
   wrapEl.innerHTML = `<span style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px"><span class="spinner" style="width:14px;height:14px;border-top-color:var(--primary)"></span> Loading qualities…</span>`;
   let qualities;
-  try {
-    qualities = await fetchQualities(ttid);
-  } catch (e) {
-    renderDownloadError(wrapEl, ttid, lecture, subject, e.message);
-    return;
-  }
+  try { qualities = await fetchQualities(ttid); }
+  catch (e) { renderDownloadError(wrapEl, ttid, lecture, subject, e.message); return; }
   const ordered = [...qualities].sort((a, b) => (a.label === '720p' ? -1 : b.label === '720p' ? 1 : b.bw - a.bw));
   const prefQuality = localStorage.getItem('pref_quality');
-  wrapEl.innerHTML = `
-    <div class="quality-picker">
-      ${ordered.map((q, i) => {
-        const isPref = q.label === prefQuality;
-        const is720 = q.label === '720p';
-        return `<button class="btn ${(isPref || (!prefQuality && is720)) ? 'btn-primary' : 'btn-ghost'} btn-sm" data-quality="${i}">⬇ ${q.label}</button>`;
-      }).join('')}
-    </div>`;
+  wrapEl.innerHTML = `<div class="quality-picker">${ordered.map((q, i) => {
+    const active = q.label === prefQuality || (!prefQuality && q.label === '720p');
+    return `<button class="btn ${active ? 'btn-primary' : 'btn-ghost'} btn-sm" data-quality="${i}">⬇ ${q.label}</button>`;
+  }).join('')}</div>`;
   wrapEl.querySelectorAll('[data-quality]').forEach(btn => {
     btn.addEventListener('click', () => {
       const q = ordered[Number(btn.dataset.quality)];
@@ -863,40 +889,11 @@ async function enqueueDownload(ttid, lecture, subject, quality, wrapEl) {
   const filename = buildFilename(lecture, subject, quality.label);
   if (!SKIP_FILE_PICKER && 'showSaveFilePicker' in window) {
     try {
-      fileHandle = await window.showSaveFilePicker({
-        suggestedName: filename,
-        types: [{ description: 'MPEG-TS Video', accept: { 'video/mp2t': ['.ts'] } }],
-      });
-    } catch (e) {
-      if (e.name === 'AbortError') return; // user cancelled
-      // SecurityError / unsupported → fall through to blob download
-    }
+      fileHandle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'MPEG-TS Video', accept: { 'video/mp2t': ['.ts'] } }] });
+    } catch (e) { if (e.name === 'AbortError') return; }
   }
-
-  const job = {
-    id: `job-${S.queueSeq++}`,
-    ttid,
-    videoId: lecture?.videoId,
-    lecture,
-    subject,
-    quality: quality.label,
-    mediaUrl: quality.url,
-    filename,
-    status: 'queued',
-    doneSegments: 0,
-    totalSegments: 0,
-    retryCount: 0,
-    recentFailures: 0,
-    retryNote: '',
-    error: '',
-    fileHandle,
-    writer: null,
-    abortController: null,
-    createdAt: Date.now(),
-  };
-
+  const job = { id: `job-${S.queueSeq++}`, ttid, videoId: lecture?.videoId, lecture, subject, quality: quality.label, mediaUrl: quality.url, filename, status: 'queued', doneSegments: 0, totalSegments: 0, retryCount: 0, recentFailures: 0, retryNote: '', error: '', fileHandle, writer: null, abortController: null, createdAt: Date.now() };
   S.queue.push(job);
-  // auto-open queue when something is added
   S.queueOpen = true;
   wrapEl.innerHTML = `<span class="tag tag-blue" style="white-space:nowrap">Queued ${quality.label}</span>`;
   renderDownloadQueue();
@@ -907,163 +904,101 @@ async function processDownloadQueue() {
   if (S.activeJobId) return;
   const job = S.queue.find(j => j.status === 'queued');
   if (!job) return;
-
   S.activeJobId = job.id;
-  job.status = 'downloading';
-  job.abortController = new AbortController();
-  job.retryNote = 'Starting download…';
+  job.status = 'downloading'; job.abortController = new AbortController(); job.retryNote = 'Starting download…';
   renderDownloadQueue();
-
   try {
     if (job.fileHandle) job.writer = await job.fileHandle.createWritable();
     await downloadQueuedJob(job);
     if (job.writer) await job.writer.close();
     updateJob(job, { status: 'saved', retryNote: '', error: '' });
   } catch (e) {
-    if (job.writer) {
-      try { await job.writer.abort(); } catch {}
-    }
+    if (job.writer) { try { await job.writer.abort(); } catch {} }
     const canceled = e.name === 'AbortError' || job.abortController?.signal.aborted;
-    updateJob(job, {
-      status: canceled ? 'canceled' : 'failed',
-      error: canceled ? '' : e.message,
-      retryNote: '',
-    });
+    updateJob(job, { status: canceled ? 'canceled' : 'failed', error: canceled ? '' : e.message, retryNote: '' });
   } finally {
-    job.writer = null;
-    job.abortController = null;
-    S.activeJobId = null;
-    renderDownloadQueue();
-    processDownloadQueue();
+    job.writer = null; job.abortController = null; S.activeJobId = null;
+    renderDownloadQueue(); processDownloadQueue();
   }
 }
 
 function cancelJob(jobId) {
   const job = getJob(jobId);
-  if (!job || ['saved', 'failed', 'canceled'].includes(job.status)) return;
-  if (job.status === 'queued') {
-    updateJob(job, { status: 'canceled', retryNote: '' });
-    return;
-  }
+  if (!job || ['saved','failed','canceled'].includes(job.status)) return;
+  if (job.status === 'queued') { updateJob(job, { status: 'canceled', retryNote: '' }); return; }
   job.abortController?.abort();
 }
 
 function renderDownloadError(wrapEl, ttid, lecture, subject, msg) {
   const retryId = `retry-${ttid}-${Date.now()}`;
-  wrapEl.innerHTML = `
-    <div style="text-align:right">
-      <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ Download failed</span>
-      ${msg ? `<span style="font-size:11px;color:var(--danger);display:block;line-height:1.4;white-space:normal;margin-bottom:4px">${msg}</span>` : ''}
-      <button class="btn btn-ghost btn-sm" id="${retryId}">Retry</button>
-    </div>`;
+  wrapEl.innerHTML = `<div style="text-align:right">
+    <span class="tag" style="background:rgba(248,113,113,.15);color:var(--danger);display:block;margin-bottom:4px">⚠ Download failed</span>
+    ${msg ? `<span style="font-size:11px;color:var(--danger);display:block;line-height:1.4;white-space:normal;margin-bottom:4px">${msg}</span>` : ''}
+    <button class="btn btn-ghost btn-sm" id="${retryId}">Retry</button></div>`;
   document.getElementById(retryId)?.addEventListener('click', () => showQualityPicker(ttid, lecture, subject, wrapEl));
 }
 
-function queueStatusLabel(status) {
-  return status.charAt(0).toUpperCase() + status.slice(1);
-}
+function queueStatusLabel(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
 function renderDownloadQueue() {
   const host = document.getElementById('download-queue');
   if (!host) return;
-
   const items = S.queue;
   const isDownloading = items.some(j => j.status === 'downloading');
   const activeCount = items.filter(j => ['queued','downloading'].includes(j.status)).length;
-
-  // update page title
   const activeJob = items.find(j => j.status === 'downloading');
-  if (activeJob && activeJob.totalSegments) {
-    const pct = Math.round(activeJob.doneSegments / activeJob.totalSegments * 100);
-    document.title = `(${pct}%) Impartus Downloader`;
-  } else {
-    document.title = 'Impartus Downloader';
-  }
-
-  const countLabel = items.length
-    ? `${items.length} item${items.length === 1 ? '' : 's'}${activeCount ? ` · ${activeCount} active` : ''}`
-    : 'No downloads';
-
-  host.innerHTML = `
-    <div class="queue-panel">
-      <div class="queue-head" id="queue-toggle">
-        <div class="queue-head-left">
-          <span class="queue-title">Download Queue</span>
-          ${isDownloading ? `<span class="pulse-dot"></span>` : ''}
-        </div>
-        <div class="queue-status-row">
-          <span class="queue-count">${countLabel}</span>
-          <span class="queue-chevron ${S.queueOpen ? 'open' : ''}">▼</span>
-        </div>
+  document.title = (activeJob && activeJob.totalSegments)
+    ? `(${Math.round(activeJob.doneSegments/activeJob.totalSegments*100)}%) Impartus Downloader`
+    : 'Impartus Downloader';
+  const countLabel = items.length ? `${items.length} item${items.length===1?'':'s'}${activeCount?` · ${activeCount} active`:''}` : 'No downloads';
+  host.innerHTML = `<div class="queue-panel">
+    <div class="queue-head" id="queue-toggle">
+      <div class="queue-head-left">
+        <span class="queue-title">Download Queue</span>
+        ${isDownloading ? `<span class="pulse-dot"></span>` : ''}
       </div>
-      ${S.queueOpen ? `
-      <div class="queue-body">
-        <div class="queue-list">
-          ${items.length ? items.map(job => {
-            const pct = jobPercent(job);
-            const topic = job.lecture?.topic || 'Lecture';
-            const num = job.lecture?.seqNo ? `Lecture ${String(job.lecture.seqNo).padStart(2, '0')}` : `ID ${job.ttid}`;
-            const meta = [
-              job.subject?.subjectName || job.lecture?.subjectName || '',
-              job.quality,
-              job.totalSegments ? `${job.doneSegments} / ${job.totalSegments} segs` : 'Waiting…',
-              job.retryCount ? `${job.retryCount} retries` : '',
-            ].filter(Boolean).join(' · ');
-            return `
-              <div class="queue-item" id="queue-${job.id}">
-                <div class="queue-main">
-                  <div class="queue-name">${num}: ${topic}</div>
-                  <div class="queue-meta">
-                    <span class="status status-${job.status}">${queueStatusLabel(job.status)}</span>
-                    <span>${meta}</span>
-                    ${job.retryNote ? `<span>${job.retryNote}</span>` : ''}
-                    ${job.error ? `<span style="color:var(--danger)">${job.error}</span>` : ''}
-                  </div>
-                </div>
-                <div class="queue-progress">
-                  <div class="progress-bar-outer"><div class="progress-bar-inner" style="width:${pct}%"></div></div>
-                  <div class="progress-label">${pct}%</div>
-                </div>
-                <div class="queue-actions">
-                  ${['queued','downloading'].includes(job.status) ? `<button class="btn btn-danger btn-sm" data-cancel-job="${job.id}">Cancel</button>` : ''}
-                  ${job.status === 'failed' ? `<button class="btn btn-ghost btn-sm" data-retry-job="${job.id}">Retry</button>` : ''}
-                </div>
-              </div>`;
-          }).join('') : `<div class="queue-empty">No downloads queued.</div>`}
-        </div>
-      </div>` : ''}
-    </div>`;
-
-  document.getElementById('queue-toggle')?.addEventListener('click', () => {
-    S.queueOpen = !S.queueOpen;
-    renderDownloadQueue();
-  });
-  host.querySelectorAll('[data-cancel-job]').forEach(btn => {
-    btn.addEventListener('click', e => { e.stopPropagation(); cancelJob(btn.dataset.cancelJob); });
-  });
-  host.querySelectorAll('[data-retry-job]').forEach(btn => {
-    btn.addEventListener('click', e => { e.stopPropagation(); retryJob(btn.dataset.retryJob); });
-  });
+      <div style="display:flex;align-items:center;gap:10px">
+        <span class="queue-count">${countLabel}</span>
+        <span class="queue-chevron ${S.queueOpen?'open':''}">▼</span>
+      </div>
+    </div>
+    ${S.queueOpen ? `<div class="queue-body"><div class="queue-list">
+      ${items.length ? items.map(job => {
+        const pct = jobPercent(job);
+        const topic = job.lecture?.topic || 'Lecture';
+        const num = job.lecture?.seqNo ? `Lecture ${String(job.lecture.seqNo).padStart(2,'0')}` : `ID ${job.ttid}`;
+        const meta = [job.subject?.subjectName||job.lecture?.subjectName||'', job.quality, job.totalSegments?`${job.doneSegments}/${job.totalSegments} segs`:'Waiting…', job.retryCount?`${job.retryCount} retries`:''].filter(Boolean).join(' · ');
+        return `<div class="queue-item" id="queue-${job.id}">
+          <div class="queue-main">
+            <div class="queue-name">${num}: ${topic}</div>
+            <div class="queue-meta">
+              <span class="status status-${job.status}">${queueStatusLabel(job.status)}</span>
+              <span>${meta}</span>
+              ${job.retryNote?`<span>${job.retryNote}</span>`:''}
+              ${job.error?`<span style="color:var(--danger)">${job.error}</span>`:''}
+            </div>
+          </div>
+          <div class="queue-progress">
+            <div class="progress-bar-outer"><div class="progress-bar-inner" style="width:${pct}%"></div></div>
+            <div class="progress-label">${pct}%</div>
+          </div>
+          <div class="queue-actions">
+            ${['queued','downloading'].includes(job.status)?`<button class="btn btn-danger btn-sm" data-cancel-job="${job.id}">Cancel</button>`:''}
+            ${job.status==='failed'?`<button class="btn btn-ghost btn-sm" data-retry-job="${job.id}">Retry</button>`:''}
+          </div>
+        </div>`;
+      }).join('') : `<div class="queue-empty">No downloads queued.</div>`}
+    </div></div>` : ''}
+  </div>`;
+  document.getElementById('queue-toggle')?.addEventListener('click', () => { S.queueOpen=!S.queueOpen; renderDownloadQueue(); });
+  host.querySelectorAll('[data-cancel-job]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); cancelJob(b.dataset.cancelJob); }));
+  host.querySelectorAll('[data-retry-job]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); retryJob(b.dataset.retryJob); }));
 }
 
 function retryJob(jobId) {
   const old = getJob(jobId);
   if (!old) return;
-  const job = {
-    ...old,
-    id: `job-${S.queueSeq++}`,
-    status: 'queued',
-    doneSegments: 0,
-    totalSegments: 0,
-    retryCount: 0,
-    recentFailures: 0,
-    retryNote: '',
-    error: '',
-    writer: null,
-    abortController: null,
-    createdAt: Date.now(),
-  };
-  S.queue.push(job);
+  S.queue.push({ ...old, id:`job-${S.queueSeq++}`, status:'queued', doneSegments:0, totalSegments:0, retryCount:0, recentFailures:0, retryNote:'', error:'', writer:null, abortController:null, createdAt:Date.now() });
   S.queueOpen = true;
   renderDownloadQueue();
   processDownloadQueue();
@@ -1072,80 +1007,208 @@ function retryJob(jobId) {
 // ─────────────────────────────────────────────
 //  Utilities
 // ─────────────────────────────────────────────
-function lectureIdFromUrl(url) {
-  const m = url.match(/\/video\/(\d+)/);
-  return m ? m[1] : (url.trim().match(/^\d+$/) ? url.trim() : null);
-}
-
-function fmtDate(s) {
-  if (!s) return '—';
-  const d = new Date(s);
-  return isNaN(d) ? s.slice(0, 10) : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-function fmtDuration(secs) {
-  if (!secs) return '';
-  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60);
-  return h ? `${h}h ${m}m` : `${m}m`;
-}
-
-function el(html) {
-  const t = document.createElement('template');
-  t.innerHTML = html.trim();
-  return t.content.firstElementChild;
-}
+function lectureIdFromUrl(url) { const m = url.match(/\/video\/(\d+)/); return m ? m[1] : (url.trim().match(/^\d+$/) ? url.trim() : null); }
+function fmtDate(s) { if (!s) return '—'; const d=new Date(s); return isNaN(d)?s.slice(0,10):d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}); }
+function fmtDuration(secs) { if (!secs) return ''; const h=Math.floor(secs/3600),m=Math.floor((secs%3600)/60); return h?`${h}h ${m}m`:`${m}m`; }
+function el(html) { const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; }
 
 // ─────────────────────────────────────────────
 //  Subject accent colours
 // ─────────────────────────────────────────────
-const ACCENT_COLORS = ['#6366f1','#a855f7','#ec4899','#f59e0b','#10b981','#3b82f6','#14b8a6','#f97316'];
-function subjectAccent(id) {
-  return ACCENT_COLORS[Math.abs(id || 0) % ACCENT_COLORS.length];
-}
-function subjectInitials(name) {
-  if (!name) return '??';
-  const words = name.trim().split(/\s+/);
-  return (words.length >= 2 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
-}
+const ACCENT_COLORS = ['#6366f1','#a855f7','#ec4899','#f59e0b','#10b981','#3b82f6','#14b8a6','#f97316','#ef4444','#84cc16'];
+function subjectAccent(id) { return ACCENT_COLORS[Math.abs(id || 0) % ACCENT_COLORS.length]; }
+function subjectInitials(name) { if (!name) return '??'; const w=name.trim().split(/\s+/); return (w.length>=2?w[0][0]+w[1][0]:name.slice(0,2)).toUpperCase(); }
+
+// Unsplash subject imagery — deterministic per card index
+const SUBJECT_IMGS = [
+  'https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1532094349884-543559059673?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1509228627152-72ae9ae6848d?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1464983953574-0892a716854b?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1581093588401-fbb62a02f120?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1542626991-cbc4e32524cc?auto=format&fit=crop&w=400&q=60',
+  'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?auto=format&fit=crop&w=400&q=60',
+];
+function subjectImg(id) { return SUBJECT_IMGS[Math.abs(id || 0) % SUBJECT_IMGS.length]; }
 
 // ─────────────────────────────────────────────
 //  Render helpers
 // ─────────────────────────────────────────────
 const app = document.getElementById('app');
 
-function renderHeader(showNav = true) {
+function themeToggleBtn(id = 'btn-theme') {
   const theme = document.documentElement.getAttribute('data-theme') || 'dark';
-  const themeIcon = theme === 'dark' ? '☀' : '🌙';
-  return `
-    <header class="header">
-      <div class="logo">
-        <div class="logo-icon">▼</div>
-        <span>Impartus</span>
-      </div>
-      ${showNav ? `
-        <div class="header-right">
-          <span class="header-base">${S.baseUrl.replace('https://', '')}</span>
-          <button class="btn btn-ghost btn-sm" id="btn-theme" title="Toggle theme" style="font-size:15px;padding:6px 10px">${themeIcon}</button>
-          <button class="btn btn-ghost btn-sm" id="btn-logout">Log out</button>
-        </div>` : `
-        <button class="btn btn-ghost btn-sm" id="btn-theme" title="Toggle theme" style="font-size:15px;padding:6px 10px">${themeIcon}</button>
-      `}
-    </header>`;
+  return `<button class="btn btn-ghost btn-sm" id="${id}" title="Toggle theme" style="font-size:15px;padding:6px 11px">${theme==='dark'?'☀':'🌙'}</button>`;
+}
+
+function renderAppHeader(showNav = true) {
+  return `<header class="app-header">
+    <div class="app-logo" id="hdr-logo-click">
+      ${logoSVG(32)}
+      <span>Impartus</span>
+    </div>
+    ${showNav ? `<div class="header-right">
+      <span class="header-base">${S.baseUrl.replace('https://','')}</span>
+      ${themeToggleBtn()}
+      <button class="btn btn-ghost btn-sm" id="btn-logout">Log out</button>
+    </div>` : `<div class="header-right">${themeToggleBtn()}</div>`}
+  </header>`;
 }
 
 // ─────────────────────────────────────────────
-//  Views
+//  LANDING PAGE
 // ─────────────────────────────────────────────
+function showLanding() {
+  S.view = 'landing';
+  document.removeEventListener('keydown', handleKeyShortcut);
+  app.innerHTML = `
+  <div class="view" style="animation:none">
 
-// ── LOGIN ──
+    <!-- Sticky nav -->
+    <nav class="landing-nav">
+      <div class="landing-nav-inner">
+        <div class="nav-logo">${logoSVG(32)}<span>Impartus Downloader</span></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          ${themeToggleBtn('btn-theme-nav')}
+          <button class="btn btn-primary btn-sm" id="btn-signin-nav">Sign In →</button>
+        </div>
+      </div>
+    </nav>
+
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-inner">
+        <div class="hero-badge"><span class="hero-badge-dot"></span> Free · Open Source · In-Browser</div>
+        <h1 class="hero-title">Download your<br><em>Impartus lectures.</em></h1>
+        <p class="hero-sub">Fast, organized, and AES-decrypted. Everything happens in your browser — no servers, no signups, no data leaves your device.</p>
+        <div class="hero-ctas">
+          <button class="btn btn-primary btn-lg" id="btn-signin-hero">Get Started →</button>
+          <a href="#features" class="btn btn-ghost btn-lg" style="text-decoration:none">See features ↓</a>
+        </div>
+        <div class="hero-pills">
+          <div class="hero-pill">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
+            720p HD
+          </div>
+          <div class="hero-pill">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+            AES-128 Decryption
+          </div>
+          <div class="hero-pill">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M13 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+            Smart Filenames
+          </div>
+          <div class="hero-pill">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Parallel Downloads
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="features" id="features">
+      <div class="features-inner">
+        <p class="features-label">Why it works</p>
+        <h2 class="features-title">Everything you need,<br>nothing you don't.</h2>
+        <div class="features-grid">
+          <div class="feature-card">
+            <img class="feature-card-img" src="https://images.unsplash.com/photo-1558618666-fcd25c85cd64?auto=format&fit=crop&w=600&q=70" alt="Fast downloads" loading="lazy">
+            <div class="feature-card-body">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </div>
+              <h3 class="feature-card-title">Blazing Fast</h3>
+              <p class="feature-card-desc">Six parallel segment workers with automatic retry logic. Downloads your lectures up to 6× faster than sequential approaches.</p>
+            </div>
+          </div>
+          <div class="feature-card">
+            <img class="feature-card-img" src="https://images.unsplash.com/photo-1568667256549-094345857637?auto=format&fit=crop&w=600&q=70" alt="Organized files" loading="lazy">
+            <div class="feature-card-body">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              </div>
+              <h3 class="feature-card-title">Perfectly Named</h3>
+              <p class="feature-card-desc">Files automatically named with Subject, Topic, Date, Professor, and Quality — so your lecture library stays organised from day one.</p>
+            </div>
+          </div>
+          <div class="feature-card">
+            <img class="feature-card-img" src="https://images.unsplash.com/photo-1555949963-aa79dcee981c?auto=format&fit=crop&w=600&q=70" alt="Fully private" loading="lazy">
+            <div class="feature-card-body">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <h3 class="feature-card-title">Fully Private</h3>
+              <p class="feature-card-desc">AES-128 decryption runs in your browser. Your credentials and video data never touch any server other than Impartus itself.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How it works -->
+    <section class="how">
+      <div class="how-inner">
+        <h2 class="how-title">Three steps to offline.</h2>
+        <div class="how-steps">
+          <div class="how-step">
+            <div class="how-step-num">1</div>
+            <div class="how-step-title">Sign In</div>
+            <div class="how-step-desc">Use your college Impartus credentials. Stored only in your browser session — never saved.</div>
+          </div>
+          <div class="how-step">
+            <div class="how-step-num">2</div>
+            <div class="how-step-title">Browse or Paste</div>
+            <div class="how-step-desc">Pick a subject from your dashboard, or paste a lecture URL directly to download a single video.</div>
+          </div>
+          <div class="how-step">
+            <div class="how-step-num">3</div>
+            <div class="how-step-title">Download</div>
+            <div class="how-step-desc">Select your quality, and the decrypted .ts file saves directly to your device. That's it.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="landing-footer">
+      <div class="landing-footer-inner">
+        <div class="footer-left">
+          ${logoSVG(28)}
+          <div>
+            <div class="footer-name">Impartus Downloader</div>
+            <div class="footer-sub">Built for students.</div>
+          </div>
+        </div>
+        <div class="footer-right">Open source · Works in Chrome &amp; Edge</div>
+      </div>
+    </footer>
+  </div>`;
+
+  document.getElementById('btn-signin-nav')?.addEventListener('click', showLogin);
+  document.getElementById('btn-signin-hero')?.addEventListener('click', showLogin);
+  document.getElementById('btn-theme-nav')?.addEventListener('click', toggleTheme);
+  document.getElementById('hdr-logo-click')?.addEventListener('click', showLanding);
+}
+
+// ─────────────────────────────────────────────
+//  LOGIN
+// ─────────────────────────────────────────────
 function showLogin(errMsg) {
   S.view = 'login';
+  document.removeEventListener('keydown', handleKeyShortcut);
   app.innerHTML = `
-    <div class="view">
-      <div class="login-wrap">
-        <div class="login-box">
-          <div class="login-logo">
-            <div class="login-logo-icon">▼</div>
+  <div class="view" style="min-height:100vh">
+    <div class="login-view">
+      <!-- Left: form -->
+      <div class="login-left">
+        <div class="login-form-wrap">
+          <button class="login-back" id="btn-back-landing">← Back</button>
+          <div class="login-logo-row">
+            ${logoSVG(44)}
             <div class="login-logo-text">
               <h1>Impartus Downloader</h1>
               <p>Your lectures, offline.</p>
@@ -1153,7 +1216,7 @@ function showLogin(errMsg) {
           </div>
           <div class="login-section-title">Sign in</div>
           <div class="login-section-sub">Enter your college Impartus credentials</div>
-          <div class="banner banner-error ${errMsg ? 'show' : ''}" id="login-err">${errMsg || ''}</div>
+          <div class="banner banner-error ${errMsg?'show':''}" id="login-err">${errMsg||''}</div>
           <div class="form-row">
             <label>Impartus URL</label>
             <input type="url" id="inp-base" value="${S.baseUrl}" placeholder="https://a.impartus.com">
@@ -1162,41 +1225,49 @@ function showLogin(errMsg) {
             <label>Email / Username</label>
             <input type="email" id="inp-user" placeholder="you@college.edu" autofocus>
           </div>
-          <div class="form-row" style="margin-bottom:22px">
+          <div class="form-row" style="margin-bottom:24px">
             <label>Password</label>
             <input type="password" id="inp-pass" placeholder="••••••••">
           </div>
-          <button class="btn btn-primary btn-full" id="btn-login" style="padding:13px;font-size:15px">
-            Sign in →
-          </button>
-          <div class="login-footer">
-            <button class="btn btn-ghost btn-sm" id="btn-theme-login" title="Toggle theme" style="font-size:14px;margin-bottom:6px">${document.documentElement.getAttribute('data-theme') === 'dark' ? '☀ Light mode' : '🌙 Dark mode'}</button>
+          <button class="btn btn-primary btn-full btn-lg" id="btn-login">Sign in →</button>
+          <div style="margin-top:16px;text-align:center">
+            ${themeToggleBtn('btn-theme-login')}
           </div>
         </div>
       </div>
-    </div>`;
+      <!-- Right: visual panel -->
+      <div class="login-right">
+        <div class="login-right-content">
+          ${logoSVG(64)}
+          <div style="margin-top:28px">
+            <div class="login-right-quote">"The best lectures deserve to be watched offline, at 2× speed, on the train."</div>
+            <div class="login-right-caption">Every student, ever.</div>
+          </div>
+          <div style="margin-top:40px;display:flex;gap:24px;justify-content:center;font-size:13px;color:var(--muted)">
+            <div><div style="font-size:24px;font-weight:800;color:var(--text)">6×</div><div>faster</div></div>
+            <div><div style="font-size:24px;font-weight:800;color:var(--text)">720p</div><div>HD quality</div></div>
+            <div><div style="font-size:24px;font-weight:800;color:var(--text)">0</div><div>servers</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
 
-  document.getElementById('inp-pass').addEventListener('keydown', e => {
-    if (e.key === 'Enter') document.getElementById('btn-login').click();
-  });
-  document.getElementById('inp-user').addEventListener('keydown', e => {
-    if (e.key === 'Enter') document.getElementById('inp-pass').focus();
-  });
+  const passInp = document.getElementById('inp-pass');
+  const userInp = document.getElementById('inp-user');
+  passInp.addEventListener('keydown', e => { if (e.key==='Enter') document.getElementById('btn-login').click(); });
+  userInp.addEventListener('keydown', e => { if (e.key==='Enter') passInp.focus(); });
+  document.getElementById('btn-back-landing')?.addEventListener('click', showLanding);
   document.getElementById('btn-theme-login')?.addEventListener('click', toggleTheme);
 
   document.getElementById('btn-login').addEventListener('click', async () => {
-    const base  = document.getElementById('inp-base').value.trim().replace(/\/$/, '');
-    const user  = document.getElementById('inp-user').value.trim();
-    const pass  = document.getElementById('inp-pass').value;
-    const btn   = document.getElementById('btn-login');
-    const err   = document.getElementById('login-err');
-
-    if (!user || !pass) { err.textContent = 'Please fill in all fields.'; err.classList.add('show'); return; }
-
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Signing in…';
-    err.classList.remove('show');
-
+    const base = document.getElementById('inp-base').value.trim().replace(/\/$/,'');
+    const user = document.getElementById('inp-user').value.trim();
+    const pass = document.getElementById('inp-pass').value;
+    const btn  = document.getElementById('btn-login');
+    const err  = document.getElementById('login-err');
+    if (!user || !pass) { err.textContent='Please fill in all fields.'; err.classList.add('show'); return; }
+    btn.disabled=true; btn.innerHTML='<span class="spinner"></span> Signing in…'; err.classList.remove('show');
     try {
       S.token   = await login(base, user, pass);
       S.baseUrl = base;
@@ -1204,130 +1275,116 @@ function showLogin(errMsg) {
       sessionStorage.setItem('imp_base',  S.baseUrl);
       await showDashboard();
     } catch (e) {
-      err.textContent = e.message;
-      err.classList.add('show');
-      btn.disabled = false;
-      btn.innerHTML = 'Sign in →';
+      err.textContent=e.message; err.classList.add('show');
+      btn.disabled=false; btn.innerHTML='Sign in →';
     }
   });
 }
 
-// ── DASHBOARD ──
+// ─────────────────────────────────────────────
+//  DASHBOARD
+// ─────────────────────────────────────────────
 async function showDashboard() {
   S.view = 'dashboard';
-  S.currentSubject = null;
-  S.singleLecture  = null;
+  S.currentSubject = null; S.singleLecture = null;
 
   app.innerHTML = `
-    <div class="view">
-      ${renderHeader()}
-      <div class="content">
-        <div class="stats-bar" id="stats-bar">
-          <span class="skeleton" style="height:14px;width:140px;border-radius:7px;display:inline-block"></span>
-        </div>
-        <div class="paste-bar">
-          <div class="paste-bar-title">↓ Paste a lecture URL</div>
-          <div class="paste-bar-inner">
-            <div class="form-row">
-              <label>Video URL</label>
-              <input type="url" id="inp-url" placeholder="https://a.impartus.com/ilc/#/video/7121601">
-            </div>
-            <button class="btn btn-primary" id="btn-fetch-url">Fetch →</button>
-          </div>
-        </div>
-        <div id="download-queue"></div>
-        <div id="url-result"></div>
-        <div class="section-head">
-          <span class="section-title">Your Subjects</span>
-          <span class="section-count" id="subject-count" style="display:none">0</span>
-        </div>
-        <div class="search-wrap">
-          <span class="search-icon">⌕</span>
-          <input type="text" id="inp-subject-search" placeholder="Filter subjects…">
-        </div>
-        <div id="subject-grid" class="subject-grid">${skeletonCards(6)}</div>
+  <div class="view">
+    ${renderAppHeader()}
+    <div class="content">
+      <div class="stats-bar" id="stats-bar">
+        <span class="skeleton" style="height:14px;width:120px;border-radius:7px;display:inline-block"></span>
       </div>
-    </div>`;
+      <div class="paste-bar">
+        <div class="paste-bar-label">↓ Paste a lecture URL</div>
+        <div class="paste-bar-row">
+          <div class="form-row">
+            <label>Video URL</label>
+            <input type="url" id="inp-url" placeholder="https://a.impartus.com/ilc/#/video/7121601">
+          </div>
+          <button class="btn btn-primary" id="btn-fetch-url">Fetch →</button>
+        </div>
+      </div>
+      <div id="download-queue"></div>
+      <div id="url-result"></div>
+      <div class="section-head">
+        <span class="section-title">Your Subjects</span>
+        <span class="section-count" id="subject-count" style="display:none">0</span>
+      </div>
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="inp-subject-search" placeholder="Filter subjects…">
+      </div>
+      <div id="subject-grid" class="subject-grid">${skeletonCards(8)}</div>
+    </div>
+  </div>`;
 
-  bindLogout();
-  bindThemeToggle();
-  bindUrlBar();
+  bindLogout(); bindThemeToggle(); bindUrlBar();
   renderDownloadQueue();
-
-  // keyboard shortcut: / focuses URL bar
   document.addEventListener('keydown', handleKeyShortcut);
 
   try {
     const subjects = await fetchSubjects();
     renderSubjectGrid(subjects);
-    // stats bar
-    document.getElementById('stats-bar').innerHTML = `
-      <span class="stats-val">${subjects.length}</span>&nbsp;Subjects
-    `;
-    const countEl = document.getElementById('subject-count');
-    if (countEl) { countEl.textContent = subjects.length; countEl.style.display = ''; }
-    // wire search
+    document.getElementById('stats-bar').innerHTML = `<span class="stats-val">${subjects.length}</span>&nbsp;Subjects`;
+    const cnt = document.getElementById('subject-count');
+    if (cnt) { cnt.textContent = subjects.length; cnt.style.display=''; }
     document.getElementById('inp-subject-search')?.addEventListener('input', e => {
       const q = e.target.value.toLowerCase();
-      const filtered = q ? subjects.filter(s => (s.subjectName || '').toLowerCase().includes(q)) : subjects;
-      renderSubjectGrid(filtered, true);
+      renderSubjectGrid(q ? subjects.filter(s=>(s.subjectName||'').toLowerCase().includes(q)) : subjects, true);
     });
   } catch (e) {
-    document.getElementById('subject-grid').innerHTML =
-      `<div class="banner banner-error show" style="grid-column:1/-1">${e.message}</div>`;
+    document.getElementById('subject-grid').innerHTML = `<div class="banner banner-error show" style="grid-column:1/-1">${e.message}</div>`;
     document.getElementById('stats-bar').innerHTML = '';
   }
 }
 
 function handleKeyShortcut(e) {
-  if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
-    e.preventDefault();
-    document.getElementById('inp-url')?.focus();
+  if (e.key==='/' && document.activeElement.tagName!=='INPUT' && document.activeElement.tagName!=='TEXTAREA') {
+    e.preventDefault(); document.getElementById('inp-url')?.focus();
   }
 }
 
 function skeletonCards(n) {
-  return Array.from({ length: n }, () =>
-    `<div class="subject-card">
-       <div class="subject-header">
-         <div class="skeleton" style="width:36px;height:36px;border-radius:9px;flex-shrink:0"></div>
-         <div style="flex:1">
-           <div class="skeleton" style="height:14px;width:75%;margin-bottom:7px"></div>
-           <div class="skeleton" style="height:12px;width:50%"></div>
-         </div>
-       </div>
-       <div class="skeleton" style="height:22px;width:35%;margin-top:4px"></div>
-     </div>`
-  ).join('');
+  return Array.from({length:n}, () => `
+    <div class="subject-card">
+      <div class="subject-card-top" style="background:var(--card)">
+        <div class="skeleton" style="position:absolute;inset:0;border-radius:0"></div>
+      </div>
+      <div class="subject-card-body">
+        <div class="skeleton" style="height:14px;width:72%;margin-bottom:8px"></div>
+        <div class="skeleton" style="height:12px;width:48%;margin-bottom:14px"></div>
+        <div class="skeleton" style="height:22px;width:36%"></div>
+      </div>
+    </div>`).join('');
 }
 
-function renderSubjectGrid(subjects, skipRewire = false) {
+function renderSubjectGrid(subjects) {
   const grid = document.getElementById('subject-grid');
   if (!subjects.length) {
     grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="icon">📚</div><p>No subjects found</p></div>`;
     return;
   }
-  grid.innerHTML = subjects.map(s => {
+  grid.innerHTML = subjects.map((s, i) => {
     const accent = subjectAccent(s.subjectId);
     const initials = subjectInitials(s.subjectName);
-    return `
-      <div class="subject-card" style="--card-accent:${accent}" data-subject='${JSON.stringify(s).replace(/'/g, "&#39;")}'>
-        <div class="subject-header">
-          <div class="subject-avatar" style="background:${accent}">${initials}</div>
-          <div class="subject-info-block">
-            <div class="subject-name">${s.subjectName || 'Unnamed Subject'}</div>
-            <div class="subject-prof">${s.professorName || '—'}</div>
-          </div>
-        </div>
+    const img = subjectImg(s.subjectId);
+    return `<div class="subject-card" style="--card-accent:${accent}" data-subject='${JSON.stringify(s).replace(/'/g,"&#39;")}'>
+      <div class="subject-card-top">
+        <img class="subject-card-top-img" src="${img}" alt="" loading="lazy">
+        <div class="subject-card-top-overlay"></div>
+        <span class="subject-initials">${initials}</span>
+      </div>
+      <div class="subject-card-body">
+        <div class="subject-name">${s.subjectName||'Unnamed Subject'}</div>
+        <div class="subject-prof">${s.professorName||'—'}</div>
         <span class="subject-badge">${s.subjectId}</span>
-      </div>`;
+      </div>
+    </div>`;
   }).join('');
 
   grid.querySelectorAll('.subject-card').forEach(card => {
-    card.addEventListener('click', () => {
-      const subject = JSON.parse(card.dataset.subject);
-      showSubjectLectures(subject);
-    });
+    card.addEventListener('click', () => showSubjectLectures(JSON.parse(card.dataset.subject)));
   });
 }
 
@@ -1335,108 +1392,99 @@ function renderSubjectGrid(subjects, skipRewire = false) {
 function bindUrlBar() {
   const btn = document.getElementById('btn-fetch-url');
   const inp = document.getElementById('inp-url');
-
-  const go = () => {
+  const go  = () => {
     const raw = inp.value.trim();
     if (!raw) return;
     const lectureId = lectureIdFromUrl(raw);
     if (!lectureId) {
-      document.getElementById('url-result').innerHTML =
-        `<div class="banner banner-error show">Could not extract a lecture ID from that URL.</div>`;
+      document.getElementById('url-result').innerHTML = `<div class="banner banner-error show">Could not extract a lecture ID from that URL.</div>`;
       return;
     }
     showSingleVideo(lectureId);
   };
-
   btn.addEventListener('click', go);
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  inp.addEventListener('keydown', e => { if (e.key==='Enter') go(); });
 }
 
 async function showSingleVideo(lectureId) {
   const resultEl = document.getElementById('url-result');
   resultEl.innerHTML = `<div style="display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px;margin-bottom:16px"><span class="spinner" style="border-top-color:var(--primary)"></span> Looking up lecture info…</div>`;
-
-  let lecture = null, subject = null;
-  try {
-    const found = await findLecture(lectureId);
-    if (found) { lecture = found.lecture; subject = found.subject; }
-  } catch (_) {}
-
-  // Build card even if no metadata (fallback to bare ttid)
-  const effectiveTtid = lecture?.ttid || lectureId;
-  const topic   = lecture?.topic         || 'Video ' + lectureId;
-  const subName = lecture?.subjectName   || subject?.subjectName || '—';
-  const prof    = lecture?.professorName || subject?.professorName || '—';
+  let lecture=null, subject=null;
+  try { const found=await findLecture(lectureId); if(found){lecture=found.lecture;subject=found.subject;} } catch(_){}
+  const effectiveTtid = lecture?.ttid||lectureId;
+  const topic   = lecture?.topic||'Video '+lectureId;
+  const subName = lecture?.subjectName||subject?.subjectName||'—';
+  const prof    = lecture?.professorName||subject?.professorName||'—';
   const date    = fmtDate(lecture?.startTime);
   const dur     = fmtDuration(lecture?.actualDuration);
-  const num     = lecture?.seqNo ? `Lecture ${String(lecture.seqNo).padStart(2,'0')}` : `ID ${lectureId}`;
-
-  resultEl.innerHTML = `
-    <div class="video-result-card" id="vrc-${effectiveTtid}">
-      <div class="vrc-subject">${subName}</div>
-      <div class="vrc-topic">${topic}</div>
-      <div class="vrc-pills">
-        <div class="pill">🔢 ${num}</div>
-        <div class="pill">📅 ${date}</div>
-        <div class="pill">👤 ${prof}</div>
-        ${dur ? `<div class="pill">⏱ ${dur}</div>` : ''}
-      </div>
-      <div class="vrc-actions" id="vrc-dl-wrap-${effectiveTtid}">
-        <button class="btn btn-primary" id="vrc-dl-${effectiveTtid}">⬇ Download</button>
-      </div>
-    </div>`;
-
+  const num     = lecture?.seqNo?`Lecture ${String(lecture.seqNo).padStart(2,'0')}`:`ID ${lectureId}`;
+  resultEl.innerHTML = `<div class="video-result-card" id="vrc-${effectiveTtid}">
+    <div class="vrc-subject">${subName}</div>
+    <div class="vrc-topic">${topic}</div>
+    <div class="vrc-pills">
+      <div class="pill">🔢 ${num}</div>
+      <div class="pill">📅 ${date}</div>
+      <div class="pill">👤 ${prof}</div>
+      ${dur?`<div class="pill">⏱ ${dur}</div>`:''}
+    </div>
+    <div class="vrc-actions" id="vrc-dl-wrap-${effectiveTtid}">
+      <button class="btn btn-primary" id="vrc-dl-${effectiveTtid}">⬇ Download</button>
+    </div>
+  </div>`;
   document.getElementById(`vrc-dl-${effectiveTtid}`).addEventListener('click', () =>
-    showQualityPicker(effectiveTtid, lecture || { ttid: effectiveTtid, topic, seqNo: null }, subject, document.getElementById(`vrc-dl-wrap-${effectiveTtid}`))
+    showQualityPicker(effectiveTtid, lecture||{ttid:effectiveTtid,topic,seqNo:null}, subject, document.getElementById(`vrc-dl-wrap-${effectiveTtid}`))
   );
 }
 
-// ── SUBJECT LECTURES ──
+// ─────────────────────────────────────────────
+//  SUBJECT LECTURES
+// ─────────────────────────────────────────────
 async function showSubjectLectures(subject) {
-  S.view = 'subject';
-  S.currentSubject = subject;
-  // remove keyboard shortcut from dashboard
+  S.view = 'subject'; S.currentSubject = subject;
   document.removeEventListener('keydown', handleKeyShortcut);
-
   const accent = subjectAccent(subject.subjectId);
+  const img    = subjectImg(subject.subjectId);
 
   app.innerHTML = `
-    <div class="view">
-      ${renderHeader()}
-      <div class="content">
-        <div class="back-bar">
-          <div class="breadcrumb">
-            <a id="btn-back">Your Subjects</a>
-            <span class="sep">/</span>
-            <span class="current">${subject.subjectName || 'Subject'}</span>
-          </div>
-          <div class="back-bar-actions">
-            <button class="btn btn-ghost btn-sm" id="btn-back2">← Back</button>
-          </div>
+  <div class="view">
+    ${renderAppHeader()}
+    <div class="content">
+      <div class="back-bar">
+        <div class="breadcrumb">
+          <a id="btn-back">Your Subjects</a>
+          <span class="sep">/</span>
+          <span class="current">${subject.subjectName||'Subject'}</span>
         </div>
-        <div class="subject-meta-block" style="margin-bottom:24px;padding-left:4px;border-left:3px solid ${accent};padding-left:12px">
-          <h2>${subject.subjectName || 'Subject'}</h2>
-          <p>${subject.professorName || '—'}</p>
-        </div>
-        <div id="download-queue"></div>
-        <div id="lecture-list" class="lecture-list">
-          ${Array.from({length:5}, () => `
-            <div class="lecture-card">
-              <div class="skeleton" style="width:42px;height:42px;border-radius:9px;flex-shrink:0"></div>
-              <div style="flex:1">
-                <div class="skeleton" style="height:15px;width:65%;margin-bottom:8px"></div>
-                <div class="skeleton" style="height:12px;width:42%"></div>
-              </div>
-            </div>`).join('')}
+        <div class="back-bar-actions">
+          <button class="btn btn-ghost btn-sm" id="btn-back2">← Back</button>
         </div>
       </div>
-    </div>`;
+      <div class="subject-hero" style="--hero-accent:${accent}">
+        <img class="subject-hero-img" src="${img}" alt="" loading="lazy">
+        <div class="subject-hero-overlay"></div>
+        <div class="subject-hero-text">
+          <h2>${subject.subjectName||'Subject'}</h2>
+          <p>${subject.professorName||'—'}</p>
+        </div>
+      </div>
+      <div id="download-queue"></div>
+      <div id="lecture-list" class="lecture-list">
+        ${Array.from({length:5},()=>`
+          <div class="lecture-card">
+            <div class="skeleton" style="width:42px;height:42px;border-radius:9px;flex-shrink:0"></div>
+            <div style="flex:1">
+              <div class="skeleton" style="height:15px;width:60%;margin-bottom:8px"></div>
+              <div class="skeleton" style="height:12px;width:40%"></div>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>
+  </div>`;
 
-  bindLogout();
-  bindThemeToggle();
-  renderDownloadQueue();
-  document.getElementById('btn-back')?.addEventListener('click', () => showDashboard());
-  document.getElementById('btn-back2')?.addEventListener('click', () => showDashboard());
+  bindLogout(); bindThemeToggle(); renderDownloadQueue();
+  document.getElementById('btn-back')?.addEventListener('click', showDashboard);
+  document.getElementById('btn-back2')?.addEventListener('click', showDashboard);
+  document.getElementById('hdr-logo-click')?.addEventListener('click', showDashboard);
 
   try {
     const lectures = await fetchLectures(subject.subjectId, subject.sessionId);
@@ -1450,39 +1498,30 @@ async function showSubjectLectures(subject) {
 
 function renderLectureList(lectures, subject) {
   const list = document.getElementById('lecture-list');
-  if (!lectures.length) {
-    list.innerHTML = `<div class="empty-state"><div class="icon">🎥</div><p>No lectures found</p></div>`;
-    return;
-  }
-
-  // Sort by sequence number
-  const sorted = [...lectures].sort((a, b) => (a.seqNo || 0) - (b.seqNo || 0));
-
+  if (!lectures.length) { list.innerHTML=`<div class="empty-state"><div class="icon">🎥</div><p>No lectures found</p></div>`; return; }
+  const sorted = [...lectures].sort((a,b)=>(a.seqNo||0)-(b.seqNo||0));
   list.innerHTML = sorted.map(lec => {
-    const num      = String(lec.seqNo || '?').padStart(2, '0');
-    const topic    = lec.topic || 'No topic';
-    const date     = fmtDate(lec.startTime);
-    const dur      = fmtDuration(lec.actualDuration);
+    const num = String(lec.seqNo||'?').padStart(2,'0');
+    const topic = lec.topic||'No topic';
+    const date = fmtDate(lec.startTime);
+    const dur  = fmtDuration(lec.actualDuration);
     const filename = buildFilename(lec, subject);
-    const ttid     = lec.ttid;
-
-    return `
-      <div class="lecture-card" id="lcard-${ttid}">
-        <div class="lecture-num">${num}</div>
-        <div class="lecture-meta">
-          <div class="lecture-topic">${topic}</div>
-          <div class="lecture-details">
-            <span>📅 ${date}</span>
-            ${dur ? `<span>⏱ ${dur}</span>` : ''}
-            <span title="${filename}" style="font-family:monospace;opacity:.6;font-size:11px;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${filename}</span>
-          </div>
+    const ttid = lec.ttid;
+    return `<div class="lecture-card" id="lcard-${ttid}">
+      <div class="lecture-num">${num}</div>
+      <div class="lecture-meta">
+        <div class="lecture-topic">${topic}</div>
+        <div class="lecture-details">
+          <span>📅 ${date}</span>
+          ${dur?`<span>⏱ ${dur}</span>`:''}
+          <span title="${filename}" style="font-family:monospace;opacity:.55;font-size:11px;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${filename}</span>
         </div>
-        <div class="progress-wrap" id="lprog-wrap-${ttid}">
-          <button class="btn btn-primary btn-sm" id="ldl-${ttid}">⬇ Download</button>
-        </div>
-      </div>`;
+      </div>
+      <div class="progress-wrap" id="lprog-wrap-${ttid}">
+        <button class="btn btn-primary btn-sm" id="ldl-${ttid}">⬇ Download</button>
+      </div>
+    </div>`;
   }).join('');
-
   sorted.forEach(lec => {
     const ttid = lec.ttid;
     document.getElementById(`ldl-${ttid}`)?.addEventListener('click', () =>
@@ -1492,33 +1531,29 @@ function renderLectureList(lectures, subject) {
 }
 
 // ─────────────────────────────────────────────
-//  Auth helpers
+//  Auth + Theme helpers
 // ─────────────────────────────────────────────
 function bindLogout() {
   document.getElementById('btn-logout')?.addEventListener('click', () => {
-    S.token = null; S.subjects = null;
+    S.token=null; S.subjects=null;
     document.removeEventListener('keydown', handleKeyShortcut);
-    sessionStorage.clear();
-    showLogin();
+    sessionStorage.clear(); showLanding();
+  });
+  document.getElementById('hdr-logo-click')?.addEventListener('click', () => {
+    if (S.view !== 'dashboard') showDashboard();
   });
 }
+function bindThemeToggle() { document.getElementById('btn-theme')?.addEventListener('click', toggleTheme); }
 
-function bindThemeToggle() {
-  document.getElementById('btn-theme')?.addEventListener('click', toggleTheme);
-}
-
-// ─────────────────────────────────────────────
-//  Theme
-// ─────────────────────────────────────────────
 function toggleTheme() {
   const html = document.documentElement;
-  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  const next = html.getAttribute('data-theme')==='dark' ? 'light' : 'dark';
   html.setAttribute('data-theme', next);
   localStorage.setItem('theme', next);
-  // update icon wherever it lives
-  document.querySelectorAll('#btn-theme, #btn-theme-login').forEach(btn => {
-    btn.textContent = next === 'dark' ? '☀ Light mode' : '🌙 Dark mode';
-    if (btn.id === 'btn-theme') btn.textContent = next === 'dark' ? '☀' : '🌙';
+  const icon = next==='dark' ? '☀' : '🌙';
+  ['btn-theme','btn-theme-nav','btn-theme-login'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.textContent = icon;
   });
 }
 
@@ -1526,43 +1561,35 @@ function toggleTheme() {
 //  Toast notifications
 // ─────────────────────────────────────────────
 let _toastSeq = 0;
-
 function showToast(type, title, msg) {
   const id = ++_toastSeq;
   const container = document.getElementById('toast-container');
   if (!container) return;
-  const icon = type === 'success' ? '✓' : '✕';
-  const color = type === 'success' ? 'var(--success)' : 'var(--danger)';
-  const toastEl = el(`
-    <div class="toast toast-${type}" data-toast-id="${id}">
-      <span class="toast-icon" style="color:${color}">${icon}</span>
-      <div class="toast-body">
-        <div class="toast-title">${title}</div>
-        <div class="toast-msg" title="${msg.replace(/"/g,'&quot;')}">${msg}</div>
-      </div>
-      <button class="toast-close" aria-label="Close">×</button>
-    </div>`);
+  const color = type==='success' ? 'var(--success)' : 'var(--danger)';
+  const icon  = type==='success' ? '✓' : '✕';
+  const toastEl = el(`<div class="toast toast-${type}" data-toast-id="${id}">
+    <span class="toast-icon" style="color:${color}">${icon}</span>
+    <div class="toast-body">
+      <div class="toast-title">${title}</div>
+      <div class="toast-msg" title="${msg.replace(/"/g,'&quot;')}">${msg}</div>
+    </div>
+    <button class="toast-close" aria-label="Close">×</button>
+  </div>`);
   container.appendChild(toastEl);
   _updateClearAll();
-
   toastEl.querySelector('.toast-close').addEventListener('click', () => _dismissToast(id));
-  if (type === 'success') setTimeout(() => _dismissToast(id), 6000);
+  if (type==='success') setTimeout(() => _dismissToast(id), 6000);
 }
-
 function _dismissToast(id) {
-  const toastEl = document.querySelector(`[data-toast-id="${id}"]`);
-  if (!toastEl) return;
-  toastEl.style.animation = 'toast-out .2s ease forwards';
-  setTimeout(() => { toastEl.remove(); _updateClearAll(); }, 210);
+  const t = document.querySelector(`[data-toast-id="${id}"]`);
+  if (!t) return;
+  t.style.animation = 'toast-out .2s ease forwards';
+  setTimeout(() => { t.remove(); _updateClearAll(); }, 210);
 }
-
 function _clearAllToasts() {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
-  container.querySelectorAll('.toast').forEach(t => t.remove());
+  document.querySelectorAll('.toast').forEach(t => t.remove());
   _updateClearAll();
 }
-
 function _updateClearAll() {
   const container = document.getElementById('toast-container');
   if (!container) return;
@@ -1572,9 +1599,7 @@ function _updateClearAll() {
     const btn = el(`<button id="toast-clear-all">Clear all</button>`);
     btn.addEventListener('click', _clearAllToasts);
     container.prepend(btn);
-  } else if (count < 2 && existing) {
-    existing.remove();
-  }
+  } else if (count < 2 && existing) { existing.remove(); }
 }
 
 // ─────────────────────────────────────────────
@@ -1582,9 +1607,9 @@ function _updateClearAll() {
 // ─────────────────────────────────────────────
 (function init() {
   if (S.token) {
-    showDashboard().catch(() => showLogin('Session expired. Please sign in again.'));
+    showDashboard().catch(() => showLanding());
   } else {
-    showLogin();
+    showLanding();
   }
 })();
 </script>
